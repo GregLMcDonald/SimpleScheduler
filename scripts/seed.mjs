@@ -37,6 +37,12 @@ const PATIENTS = [
   { firstName: 'Lando', lastName: 'Calrissian', fileNumber: '800517', frequency: { times: 1, perWeeks: 2 } },
   { firstName: 'Yoda', lastName: 'de Dagobah', fileNumber: '000900', frequency: { times: 1, perWeeks: 12 } },
   { firstName: 'Rey', lastName: 'Palpatine', fileNumber: '151218', frequency: { times: 2, perWeeks: 1 } },
+  { firstName: 'R2', lastName: 'D2', fileNumber: '320123', frequency: { times: 1, perWeeks: 6 } },
+  { firstName: 'C', lastName: '3PO', fileNumber: '320124', frequency: { times: 4, perWeeks: 1 } },
+  { firstName: 'BB', lastName: '8', fileNumber: '151217', frequency: { times: 1, perWeeks: 2 } },
+  { firstName: 'Wicket W.', lastName: 'Warrick', fileNumber: '830525', frequency: { times: 1, perWeeks: 3 } },
+  { firstName: 'Jabba', lastName: 'le Hutt', fileNumber: '830526', frequency: { times: 1, perWeeks: 16 } },
+  { firstName: 'Jar Jar', lastName: 'Binks', fileNumber: '990519', frequency: { times: 5, perWeeks: 1 } },
 ];
 
 function login() {

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.zip
+.env
+.env.local
+.terraform/
+*.tfstate
+*.tfstate.backup
+*.tfplan
+.DS_Store

@@ -1439,6 +1439,7 @@ button.slot-empty:hover:not(:disabled) {
 .print-doctor {
   font-size: 0.9rem;
   font-weight: 650;
+  text-transform: uppercase;
 }
 
 .print-table {
@@ -1460,8 +1461,9 @@ button.slot-empty:hover:not(:disabled) {
   text-transform: capitalize;
 }
 
-.print-table th.row-label-col {
-  width: 100px;
+/* Week grids: constant row height so empty and filled rows match */
+.print-week .print-table td {
+  height: 2.4rem;
 }
 
 .print-holiday {
@@ -1476,12 +1478,6 @@ button.slot-empty:hover:not(:disabled) {
   font-weight: 650;
 }
 
-.print-file {
-  display: block;
-  font-size: 0.8rem;
-  color: var(--ink-soft);
-}
-
 .print-purged {
   color: var(--ink-faint);
   font-style: italic;
@@ -1490,6 +1486,7 @@ button.slot-empty:hover:not(:disabled) {
 .info-block-text {
   white-space: pre-wrap;
   margin: 0;
+  font-size: 0.88rem; /* match .print-table cells */
 }
 
 /* ===== Impression (@media print) ===== */

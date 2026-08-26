@@ -512,7 +512,7 @@ export function SchedulePage() {
                               aria-label={`Attribuer la case du ${formatShortDate(iso)}`}
                               onClick={() => onEmptySlotClick(key)}
                             >
-                              {selectedSlot === key ? 'Choisir un patient…' : '+'}
+                              {selectedSlot === key ? 'Qui?' : '+'}
                             </button>
                           </td>
                         );

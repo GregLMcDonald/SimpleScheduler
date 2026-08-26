@@ -138,7 +138,7 @@ export function PrintPage() {
               <section key={mondayIso} className="print-week">
                 <div className="print-week-head">
                   <h2>{weekLabel(monday)}</h2>
-                  {doctor && <span className="print-doctor">Médecin : {doctor}</span>}
+                  {doctor && <span className="print-doctor">{doctor}</span>}
                 </div>
                 <table className="print-table">
                   <thead>

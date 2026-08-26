@@ -1,0 +1,8 @@
+{
+  "name": "simplescheduler-scripts",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "amazon-cognito-identity-js": "^6.3.12"
+  }
+}

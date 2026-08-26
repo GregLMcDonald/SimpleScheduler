@@ -25,7 +25,7 @@ deploy-app:
 	VITE_COGNITO_CLIENT_ID=$$($(TF) output -raw user_pool_client_id) \
 	VITE_COGNITO_REGION=ca-central-1 \
 	npm run build
-	aws s3 sync app/dist "s3://$$($(TF) output -raw site_bucket)" --delete --profile $(PROFILE)
+	aws s3 sync app/dist "s3://$$($(TF) output -raw site_bucket_name)" --delete --profile $(PROFILE)
 	aws cloudfront create-invalidation --distribution-id "$$($(TF) output -raw cloudfront_distribution_id)" --paths "/*" --profile $(PROFILE)
 
 invite:

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApi } from '../api/client';
 import { ErrorBox, Loading } from '../components/Feedback';
-import { formatDateTime } from '../lib/dates';
+import { addDays, formatLongDate, formatTime, parseIsoDate, toIsoDate } from '../lib/dates';
 import { patientFullName } from '../lib/patients';
-import type { AuditEntry, Patient } from '../types';
+import { actorLabel, initialsByEmail } from '../lib/users';
+import type { AppUser, AuditEntry, Patient } from '../types';
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Une erreur inattendue est survenue.';
@@ -11,48 +12,51 @@ function errMessage(err: unknown): string {
 
 export function AuditPage() {
   const api = useApi();
+  const [date, setDate] = useState(() => toIsoDate(new Date()));
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [users, setUsers] = useState<AppUser[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const loadedRef = useRef(false);
 
-  const loadFirst = useCallback(async () => {
-    setError(null);
-    setLoading(true);
-    try {
-      const [res, patientList] = await Promise.all([api.getAudit(50), api.listPatients()]);
-      setEntries(res.entries);
-      setPatients(patientList);
-      setCursor(res.cursor);
-    } catch (err) {
-      setError(errMessage(err));
-    } finally {
-      setLoading(false);
-    }
+  // Patients (badge) et utilisateurs (initiales) — chargés une fois; les initiales
+  // sont facultatives : en cas d'échec on retombe sur les courriels.
+  useEffect(() => {
+    api
+      .listPatients()
+      .then(setPatients)
+      .catch(() => setPatients([]));
+    api
+      .listUsers()
+      .then(setUsers)
+      .catch(() => setUsers([]));
   }, [api]);
 
-  useEffect(() => {
-    if (loadedRef.current) return;
-    loadedRef.current = true;
-    void loadFirst();
-  }, [loadFirst]);
+  const loadDay = useCallback(
+    async (d: string) => {
+      setError(null);
+      setLoading(true);
+      try {
+        const res = await api.getAuditByDate(d);
+        setEntries(res.entries);
+      } catch (err) {
+        setError(errMessage(err));
+        setEntries([]);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [api],
+  );
 
-  async function loadMore() {
-    if (!cursor) return;
-    setLoadingMore(true);
-    setError(null);
-    try {
-      const res = await api.getAudit(50, cursor);
-      setEntries((prev) => [...prev, ...res.entries]);
-      setCursor(res.cursor);
-    } catch (err) {
-      setError(errMessage(err));
-    } finally {
-      setLoadingMore(false);
-    }
+  useEffect(() => {
+    void loadDay(date);
+  }, [date, loadDay]);
+
+  const today = toIsoDate(new Date());
+
+  function shiftDay(delta: number) {
+    setDate((d) => toIsoDate(addDays(parseIsoDate(d), delta)));
   }
 
   const patientById = useMemo(() => {
@@ -60,6 +64,8 @@ export function AuditPage() {
     for (const p of patients) map.set(p.id, p);
     return map;
   }, [patients]);
+
+  const initialsMap = useMemo(() => initialsByEmail(users), [users]);
 
   function patientLabel(e: AuditEntry): string | null {
     if (!e.patientId) return null;
@@ -74,44 +80,71 @@ export function AuditPage() {
         <h1>Historique</h1>
       </div>
 
+      <div className="day-nav">
+        <button
+          type="button"
+          className="btn btn-secondary day-nav-btn"
+          onClick={() => shiftDay(-1)}
+          aria-label="Jour précédent"
+        >
+          ‹
+        </button>
+        <input
+          type="date"
+          className="day-nav-date"
+          value={date}
+          onChange={(e) => {
+            if (e.target.value) setDate(e.target.value);
+          }}
+          aria-label="Date affichée"
+        />
+        <button
+          type="button"
+          className="btn btn-secondary day-nav-btn"
+          onClick={() => shiftDay(1)}
+          aria-label="Jour suivant"
+        >
+          ›
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => setDate(today)}
+          disabled={date === today}
+        >
+          Aujourd’hui
+        </button>
+      </div>
+
+      <p className="day-nav-label">{formatLongDate(date)}</p>
+
       {loading ? (
         <Loading label="Chargement de l’historique…" />
+      ) : error ? (
+        <ErrorBox message={error} onRetry={() => void loadDay(date)} />
+      ) : entries.length === 0 ? (
+        <p className="empty-state">Aucun événement ce jour.</p>
       ) : (
-        <>
-          {error && <ErrorBox message={error} onRetry={() => void loadFirst()} />}
-          {entries.length === 0 && !error ? (
-            <p className="empty-state">Aucune activité enregistrée pour l’instant.</p>
-          ) : (
-            <ul className="audit-list">
-              {entries.map((e) => {
-                const label = patientLabel(e);
-                return (
-                  <li key={e.id} className="audit-item">
-                    <div className="audit-meta">
-                      <span className="audit-time">{formatDateTime(e.timestamp)}</span>
-                      <span className="audit-actor">{e.actor}</span>
-                      {label && <span className="badge badge-patient">{label}</span>}
-                    </div>
-                    <div className="audit-summary">{e.summary}</div>
-                    {e.detail && <div className="audit-detail">{e.detail}</div>}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {cursor && (
-            <div className="load-more">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => void loadMore()}
-                disabled={loadingMore}
-              >
-                {loadingMore ? 'Chargement…' : 'Charger plus'}
-              </button>
-            </div>
-          )}
-        </>
+        <ol className="log-list">
+          {entries.map((e) => {
+            const label = patientLabel(e);
+            return (
+              <li key={e.id} className="log-row">
+                <span className="log-time">{formatTime(e.timestamp)}</span>
+                <span className="log-actor" title={e.actor}>
+                  {actorLabel(initialsMap, e.actor)}
+                </span>
+                <span className="log-body">
+                  <span className="log-summary">
+                    {e.summary}
+                    {label && <span className="badge badge-patient log-badge">{label}</span>}
+                  </span>
+                  {e.detail && <span className="log-detail">{e.detail}</span>}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
       )}
     </div>
   );

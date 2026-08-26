@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import type {
   AppUser,
+  AuditDayResponse,
   AuditEntry,
   AuditResponse,
   Frequency,
@@ -59,8 +60,10 @@ export interface Api {
   getSettings(): Promise<Settings>;
   putSettings(body: { infoBlock: string }): Promise<Settings>;
   getAudit(limit?: number, cursor?: string | null): Promise<AuditResponse>;
+  getAuditByDate(date: string): Promise<AuditDayResponse>;
   listUsers(): Promise<AppUser[]>;
   inviteUser(email: string): Promise<{ ok: true }>;
+  putUserInitials(body: { email: string; initials: string }): Promise<AppUser>;
 }
 
 /** Client API — attache le jeton d'identité; déconnecte sur 401. */
@@ -122,8 +125,10 @@ export function useApi(): Api {
       putSettings: (body) => request('/settings', { method: 'PUT', body: json(body) }),
       getAudit: (limit = 50, cursor) =>
         request(`/audit?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`),
+      getAuditByDate: (date) => request(`/audit?date=${encodeURIComponent(date)}`),
       listUsers: () => request('/users'),
       inviteUser: (email) => request('/users/invite', { method: 'POST', body: json({ email }) }),
+      putUserInitials: (body) => request('/users/initials', { method: 'PUT', body: json(body) }),
     };
     return api;
   }, [getIdToken, signOut]);

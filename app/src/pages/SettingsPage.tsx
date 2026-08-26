@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import { useApi } from '../api/client';
 import { ErrorBox, Loading } from '../components/Feedback';
 import { formatShortDate } from '../lib/dates';
@@ -21,6 +28,10 @@ export function SettingsPage() {
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteSuccess, setInviteSuccess] = useState(false);
+  const [editingInitials, setEditingInitials] = useState<string | null>(null); // courriel en édition
+  const [initialsDraft, setInitialsDraft] = useState('');
+  const [initialsError, setInitialsError] = useState<string | null>(null);
+  const initialsCancelled = useRef(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -70,6 +81,40 @@ export function SettingsPage() {
       setInviteError(errMessage(err));
     } finally {
       setInviting(false);
+    }
+  }
+
+  function startEditInitials(u: AppUser) {
+    setInitialsError(null);
+    initialsCancelled.current = false;
+    setInitialsDraft(u.initials);
+    setEditingInitials(u.email);
+  }
+
+  async function saveInitials(email: string) {
+    if (initialsCancelled.current) {
+      initialsCancelled.current = false;
+      return;
+    }
+    const initials = initialsDraft.trim();
+    setEditingInitials(null);
+    const current = users.find((u) => u.email === email);
+    if (current && current.initials === initials) return; // rien à faire
+    try {
+      const updated = await api.putUserInitials({ email, initials });
+      setUsers((prev) => prev.map((u) => (u.email === email ? updated : u)));
+    } catch (err) {
+      setInitialsError(errMessage(err));
+    }
+  }
+
+  function initialsKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.currentTarget.blur(); // le blur déclenche l'enregistrement
+    } else if (e.key === 'Escape') {
+      initialsCancelled.current = true;
+      setEditingInitials(null);
     }
   }
 
@@ -129,6 +174,7 @@ export function SettingsPage() {
 
       <section className="settings-section">
         <h2>Utilisateurs</h2>
+        {initialsError && <ErrorBox message={initialsError} />}
         {users.length === 0 ? (
           <p className="empty-state">Aucun utilisateur.</p>
         ) : (
@@ -137,6 +183,7 @@ export function SettingsPage() {
               <thead>
                 <tr>
                   <th>Courriel</th>
+                  <th>Initiales</th>
                   <th>Statut</th>
                   <th>Créé le</th>
                 </tr>
@@ -145,6 +192,32 @@ export function SettingsPage() {
                 {users.map((u) => (
                   <tr key={u.email}>
                     <td>{u.email}</td>
+                    <td className="initials-cell">
+                      {editingInitials === u.email ? (
+                        <input
+                          type="text"
+                          className="initials-input"
+                          value={initialsDraft}
+                          maxLength={8}
+                          autoFocus
+                          aria-label={`Initiales de ${u.email}`}
+                          onChange={(e) => setInitialsDraft(e.target.value)}
+                          onKeyDown={initialsKeyDown}
+                          onBlur={() => void saveInitials(u.email)}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          className={
+                            u.initials ? 'initials-display' : 'initials-display initials-empty'
+                          }
+                          title="Cliquer pour modifier les initiales"
+                          onClick={() => startEditInitials(u)}
+                        >
+                          {u.initials || 'Définir…'}
+                        </button>
+                      )}
+                    </td>
                     <td>{u.status}</td>
                     <td>{formatShortDate(u.createdAt.slice(0, 10))}</td>
                   </tr>

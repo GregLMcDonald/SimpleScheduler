@@ -4,7 +4,8 @@ import { Modal } from '../components/Modal';
 import { ErrorBox, Loading } from '../components/Feedback';
 import { formatDateTime, formatLongDate } from '../lib/dates';
 import { formatFrequency, patientFullName, sortPatientsByName } from '../lib/patients';
-import type { AuditEntry, Patient, SlotAssignment } from '../types';
+import { actorLabel, initialsByEmail } from '../lib/users';
+import type { AppUser, AuditEntry, Patient, SlotAssignment } from '../types';
 
 const AUDIT_ACTION_LABELS: Record<string, string> = {
   'patient.create': 'Créé',
@@ -43,6 +44,7 @@ type HistoryItem =
 export function PatientsPage() {
   const api = useApi();
   const [patients, setPatients] = useState<Patient[]>([]);
+  const [users, setUsers] = useState<AppUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -71,6 +73,16 @@ export function PatientsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Initiales des utilisateurs pour l'affichage des acteurs — échec toléré (repli sur courriel).
+  useEffect(() => {
+    api
+      .listUsers()
+      .then(setUsers)
+      .catch(() => setUsers([]));
+  }, [api]);
+
+  const initialsMap = useMemo(() => initialsByEmail(users), [users]);
 
   // Fermer le menu « ⋯ » en cliquant ailleurs
   useEffect(() => {
@@ -127,8 +139,8 @@ export function PatientsPage() {
       setFormError('La fréquence doit être d’au moins 1 fois.');
       return;
     }
-    if (!Number.isInteger(perWeeks) || perWeeks < 1 || perWeeks > 8) {
-      setFormError('Le nombre de semaines doit être entre 1 et 8.');
+    if (!Number.isInteger(perWeeks) || perWeeks < 1) {
+      setFormError('Le nombre de semaines doit être d’au moins 1.');
       return;
     }
     setFormError(null);
@@ -387,7 +399,6 @@ export function PatientsPage() {
                 <input
                   type="number"
                   min={1}
-                  max={8}
                   value={form.perWeeks}
                   onChange={(e) => setForm({ ...form, perWeeks: e.target.value })}
                   aria-label="Nombre de semaines"
@@ -446,7 +457,8 @@ export function PatientsPage() {
                         <div className="history-detail">{item.entry.detail}</div>
                       )}
                       <div className="history-meta">
-                        {item.entry.actor} · {formatDateTime(item.entry.timestamp)}
+                        {actorLabel(initialsMap, item.entry.actor)} ·{' '}
+                        {formatDateTime(item.entry.timestamp)}
                       </div>
                     </div>
                   </li>

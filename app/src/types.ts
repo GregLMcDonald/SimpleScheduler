@@ -59,6 +59,7 @@ export interface AppUser {
   email: string;
   status: string;
   createdAt: string;
+  initials: string; // "" = non défini → l'UI retombe sur le courriel
 }
 
 export interface ScheduleResponse {
@@ -70,4 +71,8 @@ export interface ScheduleResponse {
 export interface AuditResponse {
   entries: AuditEntry[];
   cursor: string | null;
+}
+
+export interface AuditDayResponse {
+  entries: AuditEntry[]; // ascendant (chronologique) pour la journée demandée
 }

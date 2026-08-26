@@ -95,7 +95,7 @@ patients.post('/', async (c) => {
     return c.json({ error: 'Prénom, nom et numéro de dossier sont requis' }, 400);
   }
   if (!isValidFrequency(frequency)) {
-    return c.json({ error: 'Fréquence invalide (fois ≥ 1, semaines entre 1 et 8)' }, 400);
+    return c.json({ error: 'Fréquence invalide (fois et semaines ≥ 1)' }, 400);
   }
   if (note !== undefined && typeof note !== 'string') {
     return c.json({ error: 'Note invalide' }, 400);
@@ -161,7 +161,7 @@ patients.put('/:id', async (c) => {
     }
   }
   if (frequency !== undefined && !isValidFrequency(frequency)) {
-    return c.json({ error: 'Fréquence invalide (fois ≥ 1, semaines entre 1 et 8)' }, 400);
+    return c.json({ error: 'Fréquence invalide (fois et semaines ≥ 1)' }, 400);
   }
   if (note !== undefined && typeof note !== 'string') {
     return c.json({ error: 'Note invalide' }, 400);

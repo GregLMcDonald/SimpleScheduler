@@ -56,6 +56,8 @@ export interface AppUser {
   email: string;
   status: string;
   createdAt: string;
+  /** Short display identity ("" = unset → UI falls back to email). */
+  initials: string;
 }
 
 /** Hono environment: variables attached by middleware. */
@@ -92,13 +94,13 @@ export function isSlotStatus(s: unknown): s is SlotStatus {
   return typeof s === 'string' && (SLOT_STATUSES as readonly string[]).includes(s);
 }
 
-/** frequency: times >= 1 (integer), perWeeks integer in 1..8 */
+/** frequency: times and perWeeks integers >= 1, no upper bound */
 export function isValidFrequency(f: unknown): f is Frequency {
   if (typeof f !== 'object' || f === null) return false;
   const { times, perWeeks } = f as Record<string, unknown>;
   return (
     typeof times === 'number' && Number.isInteger(times) && times >= 1 &&
-    typeof perWeeks === 'number' && Number.isInteger(perWeeks) && perWeeks >= 1 && perWeeks <= 8
+    typeof perWeeks === 'number' && Number.isInteger(perWeeks) && perWeeks >= 1
   );
 }
 

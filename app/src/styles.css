@@ -373,7 +373,7 @@ h3 {
   display: flex;
   align-items: center;
   gap: 1.5rem;
-  flex-wrap: wrap;
+  flex-wrap: nowrap; /* une seule rangée — le mobile passe au menu hamburger */
 }
 
 .brand {
@@ -387,7 +387,7 @@ h3 {
   display: flex;
   gap: 0.25rem;
   flex: 1;
-  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .nav-links a {
@@ -415,6 +415,7 @@ h3 {
   display: flex;
   align-items: center;
   gap: 0.9rem;
+  flex: none;
 }
 
 .nav-email {
@@ -424,6 +425,107 @@ h3 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Bouton hamburger — visible seulement sur petits écrans */
+
+.nav-burger {
+  display: none;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink-soft);
+  cursor: pointer;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+}
+
+.nav-burger:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.nav-burger-icon {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+/* Menu déroulant mobile */
+
+.nav-sheet {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  padding: 0.5rem 1rem 0.9rem;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.nav-sheet-link {
+  text-decoration: none;
+  color: var(--ink-soft);
+  font-weight: 550;
+  padding: 0.65rem 0.9rem;
+  border-radius: var(--radius);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.nav-sheet-link:hover {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.nav-sheet-link.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.nav-sheet-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.6rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line-soft);
+}
+
+.nav-sheet-email {
+  color: var(--ink-faint);
+  font-size: 0.88rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Largeurs intermédiaires : masquer le courriel avant que la barre ne déborde */
+@media (max-width: 1080px) {
+  .nav-email {
+    display: none;
+  }
+
+  .topnav-inner {
+    gap: 1rem;
+  }
+}
+
+@media (min-width: 721px) and (max-width: 880px) {
+  .nav-links a {
+    padding: 0.55rem 0.6rem;
+    font-size: 0.92rem;
+  }
 }
 
 /* ===== Mise en page ===== */
@@ -1006,57 +1108,110 @@ button.slot-empty:hover:not(:disabled) {
   margin-top: 1.25rem;
 }
 
-/* ===== Historique (audit) ===== */
+/* ===== Historique (journal quotidien) ===== */
 
-.audit-list {
+.day-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.35rem;
+}
+
+.day-nav-btn {
+  min-width: 44px;
+  padding: 0.55rem 0.6rem;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.day-nav-date {
+  font: inherit;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+  min-height: 44px;
+  min-width: 0;
+}
+
+.day-nav-date:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+
+.day-nav-label {
+  color: var(--ink-faint);
+  font-size: 0.9rem;
+  margin: 0 0 1rem;
+  text-transform: capitalize;
+}
+
+.log-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-
-.audit-item {
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 0.8rem 1rem;
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
 }
 
-.audit-meta {
+.log-row {
   display: flex;
-  gap: 1rem;
-  font-size: 0.83rem;
-  color: var(--ink-faint);
-  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.7rem;
+  padding: 0.45rem 0.9rem;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 0.92rem;
 }
 
-.audit-time {
+.log-row:last-child {
+  border-bottom: none;
+}
+
+.log-time {
+  flex: none;
   font-variant-numeric: tabular-nums;
+  color: var(--ink-faint);
+  font-size: 0.85rem;
+  min-width: 3.9rem;
 }
 
-.audit-actor {
+.log-actor {
+  flex: none;
+  font-weight: 650;
+  color: var(--accent-dark);
+  font-size: 0.85rem;
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.log-summary {
   font-weight: 550;
 }
 
-.audit-summary {
-  font-weight: 550;
-  margin-top: 0.15rem;
+.log-badge {
+  margin-left: 0.5rem;
+  vertical-align: 1px;
 }
 
-.audit-detail {
-  margin-top: 0.35rem;
-  font-size: 0.9rem;
+.log-detail {
+  font-size: 0.84rem;
   color: var(--ink-soft);
   white-space: pre-wrap;
-  border-left: 3px solid var(--line);
-  padding-left: 0.75rem;
-}
-
-.load-more {
-  text-align: center;
-  margin-top: 1.25rem;
 }
 
 /* ===== Historique du patient (fusion audit + horaire) ===== */
@@ -1189,6 +1344,48 @@ button.slot-empty:hover:not(:disabled) {
 
 .invite-form input {
   min-width: 280px;
+}
+
+/* Initiales — édition en place dans le tableau des utilisateurs */
+
+.initials-cell {
+  white-space: nowrap;
+}
+
+.initials-display {
+  background: none;
+  border: 1px dashed transparent;
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 650;
+  color: var(--ink);
+  cursor: pointer;
+  padding: 0.2rem 0.45rem;
+  min-height: 32px;
+}
+
+.initials-display:hover {
+  border-color: var(--line);
+  background: var(--accent-soft);
+}
+
+.initials-display.initials-empty {
+  color: var(--ink-faint);
+  font-weight: 450;
+  font-style: italic;
+}
+
+.initials-input {
+  font: inherit;
+  width: 6.5rem;
+  padding: 0.2rem 0.45rem;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+}
+
+.initials-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* ===== Impression : contrôles + document ===== */
@@ -1380,8 +1577,18 @@ button.slot-empty:hover:not(:disabled) {
     padding: 1.25rem 0.6rem 3rem;
   }
 
-  .nav-email {
+  /* Barre compacte : marque + hamburger; le menu remplace les liens */
+  .nav-links,
+  .nav-user {
     display: none;
+  }
+
+  .nav-burger {
+    display: inline-flex;
+  }
+
+  .nav-sheet {
+    display: flex;
   }
 
   .field-row {
@@ -1419,5 +1626,36 @@ button.slot-empty:hover:not(:disabled) {
   .data-table th,
   .data-table td {
     padding: 0.55rem 0.5rem;
+  }
+
+  /* Journal : rangées serrées à 400px et moins */
+  .log-row {
+    gap: 0.5rem;
+    padding: 0.45rem 0.6rem;
+    font-size: 0.88rem;
+  }
+
+  .log-time {
+    min-width: 3.4rem;
+    font-size: 0.8rem;
+  }
+
+  .log-actor {
+    max-width: 6.5rem;
+    font-size: 0.8rem;
+  }
+
+  .day-nav .btn {
+    padding: 0.45rem 0.7rem;
+    font-size: 0.88rem;
+  }
+
+  .day-nav-btn {
+    font-size: 1.05rem;
+  }
+
+  .day-nav-date {
+    flex: 1;
+    min-width: 8.5rem;
   }
 }

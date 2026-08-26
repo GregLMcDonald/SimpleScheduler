@@ -75,7 +75,11 @@ interface AuditEntry {
                                  // joins it against the patient list for display
 }
 
-interface AppUser { email: string; status: string; createdAt: string }
+interface AppUser { email: string; status: string; createdAt: string; initials: string }
+// initials: short display identity ("" = unset → UI falls back to email). Stored as a
+// USER#<email>/META item in DynamoDB (NOT a Cognito custom attribute — adding one to an
+// existing pool forces pool replacement). Audit entries always store the actor EMAIL;
+// the SPA maps email → initials at display time everywhere an actor is shown.
 ```
 
 ### Purge semantics (irreversible)
@@ -112,11 +116,14 @@ with appropriate 4xx/5xx. 401 for missing/invalid token.
 | GET `/api/settings` | — | `Settings` |
 | PUT `/api/settings` | `{infoBlock}` | `Settings` |
 | GET `/api/audit?limit=50&cursor=<opaque>` | — | `{entries: AuditEntry[], cursor: string \| null}` (desc) |
-| GET `/api/users` | — | `AppUser[]` |
+| GET `/api/audit?date=YYYY-MM-DD` | — | `{entries: AuditEntry[]}` — all entries whose timestamp falls on that date, ASCENDING (chronological); `date` and `cursor` are mutually exclusive |
+| GET `/api/users` | — | `AppUser[]` (initials merged from the USER# items) |
 | POST `/api/users/invite` | `{email}` | `{ok: true}` — Cognito AdminCreateUser, temp password emailed |
+| PUT `/api/users/initials` | `{email, initials}` — email in BODY (not URL); initials trimmed, ≤ 8 chars, "" clears | `AppUser` |
 
 Validation: reject weekend dates for slots; reject assigning a non-`actif` patient;
-reject unknown patientId; frequency `times >= 1`, `perWeeks in 1..8`.
+reject unknown patientId; frequency `times` and `perWeeks` are integers `>= 1` with NO upper
+bound (UI number inputs likewise have min=1 and no max).
 
 ## DynamoDB single table
 
@@ -130,6 +137,7 @@ PITR enabled. SSE with the customer-managed KMS key.
 | Holiday | `HOLIDAY#<date>` | `META` | `HOLIDAY` | `<date>` | |
 | Week | `WEEK#<monday>` | `META` | `WEEK` | `<monday>` | attr `doctor` (S); range query on gsi1 like holidays |
 | Settings | `SETTINGS` | `META` | — | — | |
+| UserProfile | `USER#<email>` | `META` | — | — | attr `initials` (S); read via BatchGet against the Cognito user list |
 | Audit | `AUDIT#<entityKey>` | `<ts>#<shortRand>` | `AUDIT` | `<ts>#<shortRand>` | `encDetail` attr = KMS ciphertext; entityKey = patientId for patient actions so purge can sweep `pk = AUDIT#<patientId>` |
 
 Schedule range query: slots' gsi1 is reserved for patient history, so for date-range reads the
@@ -178,11 +186,16 @@ API base for the SPA is always relative `/api` (same origin). For local dev, Vit
   appear with names), week doctor shown by each week table, férié days marked, then a
   "Patients actifs" block (name, file number, frequency), and the `infoBlock`. `@media print`
   stylesheet, "Imprimer" → `window.print()`.
-- **Historique** — audit list, newest first, cursor paging. Each entry shows time, actor, summary,
-  detail when present, AND the patient concerned when entityType is patient/slot: the SPA joins
-  entityId/patientId against the patient list to display "Prénom Nom" (or "Patient supprimé") —
-  names are never stored in audit summaries, the join happens client-side.
+- **Historique** — day-at-a-time view: a date navigator (‹ jour précédent | date picker |
+  jour suivant ›, default today) showing that day's events CHRONOLOGICALLY (ascending) as a
+  compact list (time · actor initials · summary/detail · patient badge), via
+  GET /api/audit?date=. Actor shown as their initials (email→initials map from /api/users),
+  falling back to the email when initials are unset. Patient badge joined from patientId as
+  before. Clear empty state ("Aucun événement ce jour").
+- **Nav** — on small viewports (≤ 720px) the top nav collapses to a brand + hamburger button
+  opening a menu (links, user identity, Déconnexion); no wrapped multi-row nav.
 - **Patient history** (modal from Patients) — merged, chronological: the patient's audit entries
   (Créé / Modifié with short detail, actor, time) AND their slot assignments (date only, slot
   irrelevant), from GET /api/patients/:id/audit + /history.
-- **Réglages** — edit infoBlock; user list + "Inviter" (email).
+- **Réglages** — edit infoBlock; user list (email, initials — editable inline via
+  PUT /api/users/initials —, statut, date) + "Inviter" (email).

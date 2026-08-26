@@ -98,6 +98,16 @@ export function formatDateTime(iso: string): string {
   return dateTimeFmt.format(new Date(iso));
 }
 
+const timeFmt = new Intl.DateTimeFormat('fr-CA', {
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
+/** « 18 h 21 » (à partir d'un ISO 8601 complet, sans secondes) */
+export function formatTime(iso: string): string {
+  return timeFmt.format(new Date(iso));
+}
+
 /** « Semaine du 31 août 2026 » */
 export function weekLabel(monday: Date): string {
   return `Semaine du ${shortDateFmt.format(monday)}`;

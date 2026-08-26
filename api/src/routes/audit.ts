@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { ddb, TABLE } from '../db';
 import { type AuditItem, auditItemToEntry } from '../audit';
-import type { AppEnv, AuditEntry } from '../types';
+import { type AppEnv, type AuditEntry, isValidDate } from '../types';
 
 function encodeCursor(key: Record<string, unknown>): string {
   return Buffer.from(JSON.stringify(key), 'utf8').toString('base64url');
@@ -21,7 +21,40 @@ function decodeCursor(cursor: string): Record<string, unknown> | null {
 export const audit = new Hono<AppEnv>();
 
 // GET /api/audit?limit=50&cursor=<opaque> — newest first
+// GET /api/audit?date=YYYY-MM-DD — that day's entries, ascending, no pagination
 audit.get('/', async (c) => {
+  const dateRaw = c.req.query('date');
+  if (dateRaw !== undefined) {
+    if (c.req.query('cursor') !== undefined) {
+      return c.json({ error: 'Les paramètres date et cursor sont mutuellement exclusifs' }, 400);
+    }
+    if (!isValidDate(dateRaw)) {
+      return c.json({ error: 'Paramètre date invalide (format AAAA-MM-JJ)' }, 400);
+    }
+
+    // gsi1sk = `<ISO timestamp>#<shortRand>` (e.g. "2026-08-26T14:03:22.123Z#ab12cd34"),
+    // so all of a day's entries share the `<date>T` prefix.
+    const items: AuditItem[] = [];
+    let lastKey: Record<string, unknown> | undefined;
+    do {
+      const out = await ddb.send(
+        new QueryCommand({
+          TableName: TABLE,
+          IndexName: 'gsi1',
+          KeyConditionExpression: 'gsi1pk = :pk AND begins_with(gsi1sk, :prefix)',
+          ExpressionAttributeValues: { ':pk': 'AUDIT', ':prefix': `${dateRaw}T` },
+          ScanIndexForward: true,
+          ExclusiveStartKey: lastKey,
+        }),
+      );
+      items.push(...((out.Items ?? []) as AuditItem[]));
+      lastKey = out.LastEvaluatedKey;
+    } while (lastKey);
+
+    const entries: AuditEntry[] = await Promise.all(items.map(auditItemToEntry));
+    return c.json({ entries });
+  }
+
   const limitRaw = c.req.query('limit');
   let limit = 50;
   if (limitRaw !== undefined) {

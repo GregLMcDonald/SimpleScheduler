@@ -4,9 +4,10 @@ import type { Context } from 'hono';
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { ddb, TABLE } from '../db';
 import { encryptString, decryptString } from '../crypto';
-import { writeAudit } from '../audit';
+import { type AuditItem, auditItemToEntry, writeAudit } from '../audit';
 import {
   type AppEnv,
+  type AuditEntry,
   type Frequency,
   type Patient,
   type SlotAssignment,
@@ -353,4 +354,30 @@ patients.get('/:id/history', async (c) => {
   } while (lastKey);
 
   return c.json(slots);
+});
+
+// GET /api/patients/:id/audit — that patient's audit entries, desc, detail decrypted
+patients.get('/:id/audit', async (c) => {
+  const id = c.req.param('id');
+  const item = await getPatientItem(id);
+  if (!item) return c.json({ error: 'Patient introuvable' }, 404);
+
+  const items: AuditItem[] = [];
+  let lastKey: Record<string, unknown> | undefined;
+  do {
+    const out = await ddb.send(
+      new QueryCommand({
+        TableName: TABLE,
+        KeyConditionExpression: 'pk = :pk',
+        ExpressionAttributeValues: { ':pk': `AUDIT#${id}` },
+        ScanIndexForward: false,
+        ExclusiveStartKey: lastKey,
+      }),
+    );
+    items.push(...((out.Items ?? []) as AuditItem[]));
+    lastKey = out.LastEvaluatedKey;
+  } while (lastKey);
+
+  const entries: AuditEntry[] = await Promise.all(items.map(auditItemToEntry));
+  return c.json(entries);
 });

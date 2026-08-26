@@ -7,6 +7,7 @@ import {
   type AppEnv,
   type Holiday,
   type SlotAssignment,
+  type WeekInfo,
   isSlotId,
   isSlotStatus,
   isValidDate,
@@ -56,7 +57,7 @@ schedule.get('/', async (c) => {
     if (isWeekday(d)) weekdays.push(d);
   }
 
-  const [slotResults, holidayResult] = await Promise.all([
+  const [slotResults, holidayResult, weekResult] = await Promise.all([
     Promise.all(
       weekdays.map((date) =>
         ddb.send(
@@ -76,6 +77,14 @@ schedule.get('/', async (c) => {
         ExpressionAttributeValues: { ':pk': 'HOLIDAY', ':from': from, ':to': to },
       }),
     ),
+    ddb.send(
+      new QueryCommand({
+        TableName: TABLE,
+        IndexName: 'gsi1',
+        KeyConditionExpression: 'gsi1pk = :pk AND gsi1sk BETWEEN :from AND :to',
+        ExpressionAttributeValues: { ':pk': 'WEEK', ':from': from, ':to': to },
+      }),
+    ),
   ]);
 
   const slots: SlotAssignment[] = [];
@@ -85,8 +94,11 @@ schedule.get('/', async (c) => {
   const holidays: Holiday[] = ((holidayResult.Items ?? []) as (Holiday & Record<string, unknown>)[]).map(
     (h) => ({ date: h.date, label: h.label }),
   );
+  const weeks: WeekInfo[] = ((weekResult.Items ?? []) as (WeekInfo & Record<string, unknown>)[]).map(
+    (w) => ({ weekStart: w.weekStart, doctor: w.doctor }),
+  );
 
-  return c.json({ slots, holidays });
+  return c.json({ slots, holidays, weeks });
 });
 
 // PUT /api/schedule/slot — assign (status defaults planifie) or update status

@@ -2,21 +2,16 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { useApi } from '../api/client';
 import { Modal } from '../components/Modal';
 import { ErrorBox, Loading } from '../components/Feedback';
-import { formatShortDate } from '../lib/dates';
+import { formatDateTime, formatLongDate } from '../lib/dates';
 import { formatFrequency, patientFullName, sortPatientsByName } from '../lib/patients';
-import type { Patient, SlotAssignment, SlotStatus } from '../types';
+import type { AuditEntry, Patient, SlotAssignment } from '../types';
 
-const SLOT_LABELS: Record<string, string> = {
-  R1: 'Régulier 1',
-  R2: 'Régulier 2',
-  DEP: 'Dépannage',
-};
-
-const STATUS_LABELS: Record<SlotStatus, string> = {
-  planifie: 'Planifié',
-  donne: 'Donné',
-  absent: 'Absent',
-  annule: 'Annulé',
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  'patient.create': 'Créé',
+  'patient.update': 'Modifié',
+  'patient.archive': 'Archivé',
+  'patient.reactivate': 'Réactivé',
+  'patient.purge': 'Supprimé',
 };
 
 function errMessage(err: unknown): string {
@@ -30,7 +25,6 @@ interface FormState {
   fileNumber: string;
   times: string;
   perWeeks: string;
-  note: string;
 }
 
 const EMPTY_FORM: FormState = {
@@ -40,8 +34,11 @@ const EMPTY_FORM: FormState = {
   fileNumber: '',
   times: '3',
   perWeeks: '1',
-  note: '',
 };
+
+type HistoryItem =
+  | { kind: 'audit'; sortKey: string; entry: AuditEntry }
+  | { kind: 'slot'; sortKey: string; assignment: SlotAssignment };
 
 export function PatientsPage() {
   const api = useApi();
@@ -53,8 +50,9 @@ export function PatientsPage() {
   const [showArchived, setShowArchived] = useState(false);
   const [form, setForm] = useState<FormState | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
   const [historyFor, setHistoryFor] = useState<Patient | null>(null);
-  const [history, setHistory] = useState<SlotAssignment[] | null>(null);
+  const [historyItems, setHistoryItems] = useState<HistoryItem[] | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [purgeFor, setPurgeFor] = useState<Patient | null>(null);
   const [purgeText, setPurgeText] = useState('');
@@ -73,6 +71,18 @@ export function PatientsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Fermer le menu « ⋯ » en cliquant ailleurs
+  useEffect(() => {
+    if (!menuFor) return;
+    const onDocPointerDown = (e: PointerEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && t.closest('.row-menu-anchor')) return;
+      setMenuFor(null);
+    };
+    document.addEventListener('pointerdown', onDocPointerDown);
+    return () => document.removeEventListener('pointerdown', onDocPointerDown);
+  }, [menuFor]);
 
   const visible = useMemo(() => {
     const filtered = patients.filter((p) =>
@@ -105,7 +115,6 @@ export function PatientsPage() {
       fileNumber: p.fileNumber ?? '',
       times: String(p.frequency.times),
       perWeeks: String(p.frequency.perWeeks),
-      note: p.note,
     });
   }
 
@@ -130,7 +139,6 @@ export function PatientsPage() {
         lastName: form.lastName.trim(),
         fileNumber: form.fileNumber.trim(),
         frequency: { times, perWeeks },
-        note: form.note.trim(),
       };
       if (form.id) {
         await api.updatePatient(form.id, body);
@@ -148,11 +156,24 @@ export function PatientsPage() {
 
   function openHistory(p: Patient) {
     setHistoryFor(p);
-    setHistory(null);
+    setHistoryItems(null);
     setHistoryError(null);
-    api
-      .patientHistory(p.id)
-      .then(setHistory)
+    Promise.all([api.patientAudit(p.id), api.patientHistory(p.id)])
+      .then(([audit, assignments]) => {
+        const items: HistoryItem[] = [
+          ...audit.map((entry) => ({
+            kind: 'audit' as const,
+            sortKey: entry.timestamp,
+            entry,
+          })),
+          ...assignments.map((assignment) => ({
+            kind: 'slot' as const,
+            sortKey: `${assignment.date}T12:00:00`,
+            assignment,
+          })),
+        ].sort((a, b) => b.sortKey.localeCompare(a.sortKey));
+        setHistoryItems(items);
+      })
       .catch((err) => setHistoryError(errMessage(err)));
   }
 
@@ -202,68 +223,109 @@ export function PatientsPage() {
             : 'Aucun patient actif au registre. Utilisez « Ajouter un patient » pour commencer.'}
         </p>
       ) : (
-        <div className="table-wrap">
-          <table className="data-table">
+        <div className="table-wrap table-wrap-menu">
+          <table className="data-table patients-table">
             <thead>
               <tr>
                 <th>Nom</th>
-                <th>Prénom</th>
                 <th>N° dossier</th>
                 <th>Fréquence</th>
-                <th>Note</th>
-                <th className="actions-col">Actions</th>
+                <th className="actions-col">
+                  <span className="visually-hidden">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {visible.map((p) => (
                 <tr key={p.id} className={p.status === 'archive' ? 'row-archived' : undefined}>
-                  <td>
-                    {p.lastName}
-                    {p.status === 'archive' && <span className="badge badge-archived">Archivé</span>}
+                  <td className="name-cell">
+                    {patientFullName(p)}
+                    {p.status === 'archive' && (
+                      <span className="badge badge-archived">Archivé</span>
+                    )}
                   </td>
-                  <td>{p.firstName}</td>
                   <td>{p.fileNumber}</td>
                   <td>{formatFrequency(p.frequency)}</td>
-                  <td className="note-cell">{p.note || '—'}</td>
                   <td className="actions-cell">
-                    <button type="button" className="btn-link" disabled={busy} onClick={() => openEdit(p)}>
-                      Modifier
-                    </button>
-                    {p.status === 'actif' ? (
+                    <div className="row-menu-anchor">
                       <button
                         type="button"
-                        className="btn-link"
+                        className="row-menu-btn"
+                        aria-label={`Actions pour ${patientFullName(p)}`}
+                        aria-haspopup="menu"
+                        aria-expanded={menuFor === p.id}
+                        title="Actions"
                         disabled={busy}
-                        onClick={() => void mutate(() => api.archivePatient(p.id))}
+                        onClick={() => setMenuFor((m) => (m === p.id ? null : p.id))}
                       >
-                        Archiver
+                        ⋯
                       </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn-link"
-                        disabled={busy}
-                        onClick={() => void mutate(() => api.reactivatePatient(p.id))}
-                      >
-                        Réactiver
-                      </button>
-                    )}
-                    <button type="button" className="btn-link" disabled={busy} onClick={() => openHistory(p)}>
-                      Historique
-                    </button>
-                    {p.status === 'archive' && (
-                      <button
-                        type="button"
-                        className="btn-link btn-link-danger"
-                        disabled={busy}
-                        onClick={() => {
-                          setPurgeText('');
-                          setPurgeFor(p);
-                        }}
-                      >
-                        Supprimer définitivement
-                      </button>
-                    )}
+                      {menuFor === p.id && (
+                        <div className="row-menu" role="menu">
+                          <button
+                            type="button"
+                            className="row-menu-item"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuFor(null);
+                              openEdit(p);
+                            }}
+                          >
+                            Modifier
+                          </button>
+                          {p.status === 'actif' ? (
+                            <button
+                              type="button"
+                              className="row-menu-item"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenuFor(null);
+                                void mutate(() => api.archivePatient(p.id));
+                              }}
+                            >
+                              Archiver
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="row-menu-item"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenuFor(null);
+                                void mutate(() => api.reactivatePatient(p.id));
+                              }}
+                            >
+                              Réactiver
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="row-menu-item"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuFor(null);
+                              openHistory(p);
+                            }}
+                          >
+                            Historique
+                          </button>
+                          {p.status === 'archive' && (
+                            <button
+                              type="button"
+                              className="row-menu-item row-menu-danger"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenuFor(null);
+                                setPurgeText('');
+                                setPurgeFor(p);
+                              }}
+                            >
+                              Supprimer définitivement
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -334,15 +396,6 @@ export function PatientsPage() {
                 <span>semaine(s)</span>
               </div>
             </div>
-            <label className="field">
-              <span>Note</span>
-              <textarea
-                rows={3}
-                value={form.note}
-                onChange={(e) => setForm({ ...form, note: e.target.value })}
-              />
-              <small className="field-hint">Aucune info clinique — logistique seulement</small>
-            </label>
             <div className="modal-actions">
               <button type="button" className="btn btn-secondary" onClick={() => setForm(null)}>
                 Annuler
@@ -359,37 +412,47 @@ export function PatientsPage() {
         <Modal
           title={`Historique — ${patientFullName(historyFor)}`}
           onClose={() => setHistoryFor(null)}
-          width={520}
+          width={560}
         >
           {historyError ? (
             <ErrorBox message={historyError} />
-          ) : history === null ? (
+          ) : historyItems === null ? (
             <Loading label="Chargement de l’historique…" />
-          ) : history.length === 0 ? (
-            <p className="empty-state">Aucun traitement à l’horaire pour ce patient.</p>
+          ) : historyItems.length === 0 ? (
+            <p className="empty-state">Aucune activité pour ce patient.</p>
           ) : (
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Case</th>
-                    <th>Statut</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {history.map((s) => (
-                    <tr key={`${s.date}#${s.slot}`}>
-                      <td>{formatShortDate(s.date)}</td>
-                      <td>{SLOT_LABELS[s.slot] ?? s.slot}</td>
-                      <td>
-                        <span className={`badge status-${s.status}`}>{STATUS_LABELS[s.status]}</span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ul className="history-list">
+              {historyItems.map((item, i) =>
+                item.kind === 'slot' ? (
+                  <li
+                    key={`s-${item.assignment.date}-${item.assignment.slot}-${i}`}
+                    className="history-item"
+                  >
+                    <span className="history-chip chip-slot">Horaire</span>
+                    <div className="history-body">
+                      <div className="history-main">
+                        Attribué au {formatLongDate(item.assignment.date)}
+                      </div>
+                    </div>
+                  </li>
+                ) : (
+                  <li key={`a-${item.entry.id}`} className="history-item">
+                    <span className="history-chip chip-audit">Fiche</span>
+                    <div className="history-body">
+                      <div className="history-main">
+                        {AUDIT_ACTION_LABELS[item.entry.action] ?? item.entry.summary}
+                      </div>
+                      {item.entry.detail && (
+                        <div className="history-detail">{item.entry.detail}</div>
+                      )}
+                      <div className="history-meta">
+                        {item.entry.actor} · {formatDateTime(item.entry.timestamp)}
+                      </div>
+                    </div>
+                  </li>
+                ),
+              )}
+            </ul>
           )}
         </Modal>
       )}

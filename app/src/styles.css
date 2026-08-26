@@ -171,8 +171,7 @@ h3 {
 
 .field input,
 .field select,
-.field textarea,
-.slot-picker-filter {
+.field textarea {
   font: inherit;
   width: 100%;
   padding: 0.55rem 0.7rem;
@@ -184,8 +183,7 @@ h3 {
 
 .field input:focus,
 .field select:focus,
-.field textarea:focus,
-.slot-picker-filter:focus {
+.field textarea:focus {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
   border-color: var(--accent);
@@ -461,10 +459,66 @@ h3 {
   white-space: nowrap;
 }
 
+/* ===== Barre de semaine (libellé + médecin) ===== */
+
+.week-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.6rem;
+}
+
+.doctor-display {
+  background: none;
+  border: none;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--accent-dark);
+  cursor: pointer;
+  padding: 0.3rem 0.45rem;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 100%;
+}
+
+.doctor-display:hover {
+  background: var(--accent-soft);
+}
+
+.doctor-display.doctor-empty {
+  color: var(--ink-faint);
+  font-weight: 450;
+  font-style: italic;
+}
+
+.doctor-edit-icon {
+  font-size: 0.85em;
+  color: var(--ink-faint);
+}
+
+.doctor-input {
+  font: inherit;
+  font-size: 0.95rem;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  min-width: 200px;
+  max-width: 100%;
+}
+
+.doctor-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 /* ===== Grille de l'horaire ===== */
 
 .schedule-wrap {
-  overflow-x: auto;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -474,7 +528,6 @@ h3 {
 .schedule-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 900px;
   table-layout: fixed;
 }
 
@@ -486,58 +539,46 @@ h3 {
 
 .schedule-table thead th {
   background: #fbfcfd;
-  padding: 0.6rem 0.75rem;
+  padding: 0.35rem 0.3rem;
   text-align: left;
-}
-
-.row-label-col {
-  width: 110px;
-}
-
-.row-label {
-  padding: 0.75rem;
-  text-align: left;
-  font-size: 0.9rem;
-  color: var(--ink-soft);
-  background: #fbfcfd;
-  font-weight: 650;
 }
 
 .day-header {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
+  gap: 0.1rem;
+  min-width: 0;
 }
 
 .day-name {
   font-weight: 650;
-  font-size: 0.92rem;
-  text-transform: capitalize;
-}
-
-.day-today .day-name {
-  color: var(--accent);
-}
-
-.day-header .btn-link {
-  align-self: flex-start;
-  padding-left: 0;
   font-size: 0.8rem;
-  color: var(--ink-faint);
-}
-
-.day-header .btn-link:hover:not(:disabled) {
-  color: var(--accent);
+  white-space: nowrap;
 }
 
 .holiday-badge {
-  font-size: 0.78rem;
+  font-size: 0.68rem;
   font-weight: 650;
   color: var(--warning);
   background: var(--warning-soft);
   border-radius: 4px;
-  padding: 0.1rem 0.4rem;
+  padding: 0.05rem 0.3rem;
   align-self: flex-start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.holiday-toggle {
+  align-self: flex-start;
+  padding: 0;
+  font-size: 0.7rem;
+  color: var(--ink-faint);
+}
+
+.holiday-toggle:hover:not(:disabled) {
+  color: var(--accent);
 }
 
 .cell-holiday,
@@ -545,30 +586,43 @@ th.day-holiday {
   background: #f3f4f6;
 }
 
+th.col-today,
+td.col-today {
+  background: var(--accent-soft);
+}
+
+.schedule-table thead th.col-today {
+  box-shadow: inset 0 3px 0 var(--accent);
+}
+
+th.col-today .day-name {
+  color: var(--accent-dark);
+}
+
 .schedule-table td {
-  padding: 0.4rem;
-  height: 96px;
+  padding: 3px;
+  height: 56px;
 }
 
 .slot {
-  border-radius: var(--radius);
-  padding: 0.55rem 0.65rem;
-  min-height: 84px;
+  border-radius: 6px;
+  padding: 0.25rem 0.3rem;
+  min-height: 48px;
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
+  justify-content: center;
+  width: 100%;
 }
 
 .slot-empty {
-  width: 100%;
   border: 1.5px dashed var(--line);
   background: transparent;
   color: var(--ink-faint);
   font: inherit;
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   cursor: pointer;
   align-items: center;
-  justify-content: center;
+  text-align: center;
 }
 
 button.slot-empty:hover:not(:disabled) {
@@ -577,163 +631,186 @@ button.slot-empty:hover:not(:disabled) {
   background: var(--accent-soft);
 }
 
-button.slot-empty:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.slot-muted {
-  opacity: 0.55;
+.slot-selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
 }
 
 .slot-purged {
   background: #f0f1f3;
   color: var(--ink-faint);
   font-style: italic;
-  font-size: 0.88rem;
-  justify-content: center;
-  align-items: center;
-  text-align: center;
+  cursor: pointer;
 }
 
 .slot-filled {
   border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
   background: var(--card);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.slot-filled.status-planifie {
-  border-left: 4px solid var(--ink-faint);
+.slot-dragging {
+  opacity: 0.4;
 }
 
-.slot-filled.status-donne {
-  border-left: 4px solid var(--success);
-  background: var(--success-soft);
-}
-
-.slot-filled.status-absent {
-  border-left: 4px solid var(--warning);
-  background: var(--warning-soft);
-}
-
-.slot-filled.status-annule {
-  border-left: 4px solid var(--danger);
-  background: var(--danger-soft);
+.cell-dropover {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 .slot-name {
-  font-weight: 650;
-  font-size: 0.92rem;
-  overflow-wrap: anywhere;
+  font-weight: 600;
+  font-size: 0.72rem;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
 }
 
-.slot-file {
-  font-size: 0.8rem;
-  color: var(--ink-soft);
-}
+/* Menu « Retirer » sur case attribuée */
 
-.slot-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  margin-top: auto;
-  flex-wrap: wrap;
-}
-
-.status-select {
-  font: inherit;
-  font-size: 0.82rem;
-  padding: 0.3rem 0.35rem;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--card);
-  cursor: pointer;
-  max-width: 110px;
-}
-
-select.status-select.status-donne {
-  color: var(--success);
-  font-weight: 650;
-}
-
-select.status-select.status-absent {
-  color: var(--warning);
-  font-weight: 650;
-}
-
-select.status-select.status-annule {
-  color: var(--danger);
-  font-weight: 650;
-}
-
-.slot-status-text {
-  font-size: 0.82rem;
-  color: var(--ink-soft);
-}
-
-/* Menu d'attribution */
-
-.slot-picker-anchor {
+.slot-anchor {
   position: relative;
 }
 
-.slot-picker {
+.slot-menu {
   position: absolute;
-  z-index: 30;
-  top: calc(100% + 4px);
+  z-index: 40;
+  top: calc(100% + 3px);
   left: 0;
-  width: 280px;
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: 8px;
   box-shadow: var(--shadow);
-  padding: 0.5rem;
+  padding: 0.25rem;
 }
 
-.slot-picker-filter {
-  margin-bottom: 0.4rem;
+.slot-menu-item {
+  background: none;
+  border: none;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 550;
+  color: var(--danger);
+  cursor: pointer;
+  padding: 0.45rem 0.9rem;
+  border-radius: 6px;
+  white-space: nowrap;
 }
 
-.slot-picker-list {
-  max-height: 260px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
+.slot-menu-item:hover {
+  background: var(--danger-soft);
 }
 
-.slot-picker-item {
+/* ===== Palette « Patients actifs » ===== */
+
+.palette {
+  margin-top: 1.5rem;
+}
+
+.palette h2 {
+  font-size: 1.05rem;
+  margin-bottom: 0.6rem;
+}
+
+.palette-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0.5rem;
+}
+
+.palette-card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 0.1rem;
-  width: 100%;
-  background: none;
-  border: none;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.65rem;
   font: inherit;
   text-align: left;
-  padding: 0.5rem 0.6rem;
-  border-radius: 6px;
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  min-height: 44px;
 }
 
-.slot-picker-item:hover {
+.palette-card:hover {
+  border-color: var(--accent);
   background: var(--accent-soft);
 }
 
-.picker-name {
+.palette-card.palette-selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.palette-name {
   font-weight: 600;
-  font-size: 0.92rem;
-}
-
-.picker-meta {
-  font-size: 0.8rem;
-  color: var(--ink-faint);
-}
-
-.slot-picker-empty {
-  color: var(--ink-faint);
   font-size: 0.88rem;
-  padding: 0.5rem;
-  margin: 0;
+}
+
+.palette-freq {
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+}
+
+.palette-hint {
+  color: var(--ink-faint);
+  font-size: 0.82rem;
+  margin: 0.6rem 0 0;
+}
+
+/* ===== Glisser-déposer : fantôme et zone de retrait ===== */
+
+.drag-ghost {
+  position: fixed;
+  z-index: 200;
+  transform: translate(-50%, -130%);
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  pointer-events: none;
+  box-shadow: var(--shadow);
+  max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.discard-zone {
+  position: fixed;
+  left: 50%;
+  bottom: 1.25rem;
+  transform: translateX(-50%);
+  z-index: 150;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 2px dashed var(--danger);
+  border-radius: 12px;
+  padding: 1rem 3rem;
+  font-weight: 650;
+  box-shadow: var(--shadow);
+}
+
+.discard-zone.discard-active {
+  background: var(--danger);
+  color: #fff;
+  border-style: solid;
 }
 
 /* ===== Tables de données ===== */
@@ -779,18 +856,92 @@ select.status-select.status-annule {
   color: var(--ink-faint);
 }
 
-.note-cell {
-  max-width: 320px;
-  font-size: 0.92rem;
-  color: var(--ink-soft);
+.table-wrap-menu {
+  overflow: visible;
+}
+
+.patients-table .name-cell {
+  font-weight: 550;
+  overflow-wrap: anywhere;
 }
 
 .actions-col {
-  width: 340px;
+  width: 56px;
 }
 
 .actions-cell {
   white-space: nowrap;
+  text-align: right;
+}
+
+/* Menu « ⋯ » des lignes de patients */
+
+.row-menu-anchor {
+  position: relative;
+  display: inline-block;
+}
+
+.row-menu-btn {
+  font: inherit;
+  font-size: 1.25rem;
+  line-height: 1;
+  min-width: 40px;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.row-menu-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.row-menu-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.row-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 50;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  min-width: 210px;
+  padding: 0.3rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.row-menu-item {
+  background: none;
+  border: none;
+  font: inherit;
+  font-size: 0.92rem;
+  text-align: left;
+  padding: 0.55rem 0.7rem;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.row-menu-item:hover {
+  background: var(--accent-soft);
+}
+
+.row-menu-danger {
+  color: var(--danger);
+}
+
+.row-menu-danger:hover {
+  background: var(--danger-soft);
 }
 
 .badge {
@@ -807,24 +958,9 @@ select.status-select.status-annule {
   margin-left: 0.5rem;
 }
 
-.badge.status-planifie {
-  background: #eceef1;
-  color: var(--ink-soft);
-}
-
-.badge.status-donne {
-  background: var(--success-soft);
-  color: var(--success);
-}
-
-.badge.status-absent {
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-
-.badge.status-annule {
-  background: var(--danger-soft);
-  color: var(--danger);
+.badge-patient {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
 }
 
 /* ===== Fenêtres modales ===== */
@@ -921,6 +1057,71 @@ select.status-select.status-annule {
 .load-more {
   text-align: center;
   margin-top: 1.25rem;
+}
+
+/* ===== Historique du patient (fusion audit + horaire) ===== */
+
+.history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.history-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+}
+
+.history-chip {
+  flex: none;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  margin-top: 0.15rem;
+}
+
+.chip-slot {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.chip-audit {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.history-body {
+  min-width: 0;
+}
+
+.history-main {
+  font-weight: 550;
+  font-size: 0.92rem;
+}
+
+.history-detail {
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+  margin-top: 0.15rem;
+}
+
+.history-meta {
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+  margin-top: 0.2rem;
 }
 
 /* ===== Réglages ===== */
@@ -1024,6 +1225,23 @@ select.status-select.status-annule {
 .print-info h2 {
   font-size: 1.05rem;
   margin-bottom: 0.6rem;
+}
+
+.print-week-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.print-week-head h2 {
+  margin-bottom: 0.6rem;
+}
+
+.print-doctor {
+  font-size: 0.9rem;
+  font-weight: 650;
 }
 
 .print-table {
@@ -1159,7 +1377,7 @@ select.status-select.status-annule {
   }
 
   .page {
-    padding: 1.25rem 1rem 3rem;
+    padding: 1.25rem 0.6rem 3rem;
   }
 
   .nav-email {
@@ -1169,5 +1387,37 @@ select.status-select.status-annule {
   .field-row {
     flex-direction: column;
     gap: 0;
+  }
+
+  .week-nav .btn {
+    padding: 0.45rem 0.7rem;
+    font-size: 0.88rem;
+  }
+
+  .schedule-table thead th {
+    padding: 0.3rem 0.2rem;
+  }
+
+  .day-name {
+    font-size: 0.72rem;
+  }
+
+  .schedule-table td {
+    padding: 2px;
+    height: 52px;
+  }
+
+  .slot {
+    padding: 0.2rem 0.2rem;
+    min-height: 46px;
+  }
+
+  .slot-name {
+    font-size: 0.68rem;
+  }
+
+  .data-table th,
+  .data-table td {
+    padding: 0.55rem 0.5rem;
   }
 }

@@ -12,7 +12,7 @@ import {
   weekdaysOf,
 } from '../lib/dates';
 import { formatFrequency, patientFullName, sortPatientsByName } from '../lib/patients';
-import type { Holiday, Patient, SlotAssignment, SlotId } from '../types';
+import type { Holiday, Patient, SlotAssignment, SlotId, WeekInfo } from '../types';
 
 const SLOT_ROWS: { id: SlotId; label: string }[] = [
   { id: 'R1', label: 'Régulier 1' },
@@ -30,6 +30,7 @@ export function PrintPage() {
   const [weeks, setWeeks] = useState(1);
   const [slots, setSlots] = useState<SlotAssignment[]>([]);
   const [holidays, setHolidays] = useState<Holiday[]>([]);
+  const [weekInfos, setWeekInfos] = useState<WeekInfo[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [infoBlock, setInfoBlock] = useState('');
   const [loading, setLoading] = useState(true);
@@ -55,6 +56,7 @@ export function PrintPage() {
       ]);
       setSlots(schedule.slots);
       setHolidays(schedule.holidays);
+      setWeekInfos(schedule.weeks ?? []);
       setPatients(patientList);
       setInfoBlock(settings.infoBlock);
     } catch (err) {
@@ -134,9 +136,14 @@ export function PrintPage() {
 
           {weekMondays.map((monday) => {
             const days = weekdaysOf(monday);
+            const mondayIso = toIsoDate(monday);
+            const doctor = weekInfos.find((w) => w.weekStart === mondayIso)?.doctor ?? '';
             return (
-              <section key={toIsoDate(monday)} className="print-week">
-                <h2>{weekLabel(monday)}</h2>
+              <section key={mondayIso} className="print-week">
+                <div className="print-week-head">
+                  <h2>{weekLabel(monday)}</h2>
+                  {doctor && <span className="print-doctor">Médecin : {doctor}</span>}
+                </div>
                 <table className="print-table">
                   <thead>
                     <tr>
@@ -189,7 +196,7 @@ export function PrintPage() {
           })}
 
           <section className="print-roster">
-            <h2>Patients au registre</h2>
+            <h2>Patients actifs</h2>
             {roster.length === 0 ? (
               <p>Aucun patient actif.</p>
             ) : (

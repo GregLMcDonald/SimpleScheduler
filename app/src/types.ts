@@ -34,6 +34,11 @@ export interface Holiday {
   label: string;
 }
 
+export interface WeekInfo {
+  weekStart: string; // un lundi (YYYY-MM-DD)
+  doctor: string; // nom libre du médecin de la semaine ("" = non défini)
+}
+
 export interface Settings {
   infoBlock: string;
 }
@@ -45,6 +50,7 @@ export interface AuditEntry {
   action: string;
   entityType: 'patient' | 'slot' | 'holiday' | 'settings' | 'user';
   entityId: string;
+  patientId?: string; // présent quand entityType est 'patient' ou 'slot'
   summary: string;
   detail: string | null;
 }
@@ -58,6 +64,7 @@ export interface AppUser {
 export interface ScheduleResponse {
   slots: SlotAssignment[];
   holidays: Holiday[];
+  weeks: WeekInfo[];
 }
 
 export interface AuditResponse {

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import type {
   AppUser,
+  AuditEntry,
   AuditResponse,
   Frequency,
   Holiday,
@@ -11,6 +12,7 @@ import type {
   SlotAssignment,
   SlotId,
   SlotStatus,
+  WeekInfo,
 } from '../types';
 
 export class ApiError extends Error {
@@ -28,7 +30,6 @@ export interface Api {
     lastName: string;
     fileNumber: string;
     frequency: Frequency;
-    note?: string;
   }): Promise<Patient>;
   updatePatient(
     id: string,
@@ -37,14 +38,15 @@ export interface Api {
       lastName: string;
       fileNumber: string;
       frequency: Frequency;
-      note: string;
     }>,
   ): Promise<Patient>;
   archivePatient(id: string): Promise<Patient>;
   reactivatePatient(id: string): Promise<Patient>;
   purgePatient(id: string): Promise<{ ok: true }>;
   patientHistory(id: string): Promise<SlotAssignment[]>;
+  patientAudit(id: string): Promise<AuditEntry[]>;
   getSchedule(from: string, to: string): Promise<ScheduleResponse>;
+  putWeek(body: { weekStart: string; doctor: string }): Promise<WeekInfo>;
   putSlot(body: {
     date: string;
     slot: SlotId;
@@ -109,7 +111,9 @@ export function useApi(): Api {
       reactivatePatient: (id) => request(`/patients/${id}/reactivate`, { method: 'POST' }),
       purgePatient: (id) => request(`/patients/${id}/purge`, { method: 'POST' }),
       patientHistory: (id) => request(`/patients/${id}/history`),
+      patientAudit: (id) => request(`/patients/${id}/audit`),
       getSchedule: (from, to) => request(`/schedule?from=${from}&to=${to}`),
+      putWeek: (body) => request('/weeks', { method: 'PUT', body: json(body) }),
       putSlot: (body) => request('/schedule/slot', { method: 'PUT', body: json(body) }),
       clearSlot: (body) => request('/schedule/slot', { method: 'DELETE', body: json(body) }),
       putHoliday: (body) => request('/holidays', { method: 'PUT', body: json(body) }),

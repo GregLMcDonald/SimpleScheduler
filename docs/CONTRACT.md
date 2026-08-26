@@ -50,7 +50,11 @@ interface SlotAssignment {
   updatedAt: string;
 }
 
-interface Holiday { date: string; label: string }   // "Férié"
+interface Holiday { date: string; label: string }   // "Férié" — styling only, does NOT block scheduling
+
+interface WeekInfo { weekStart: string; doctor: string }  // weekStart = a Monday (YYYY-MM-DD);
+                                                          // doctor = free-text name of the physician
+                                                          // covering that week ("" = unset)
 
 interface Settings { infoBlock: string }            // fixed text printed for the surgical team
 
@@ -66,6 +70,9 @@ interface AuditEntry {
   summary: string;               // NEVER contains PII ("Patient modifié", "Case attribuée")
   detail: string | null;         // human-readable diff, MAY contain PII, stored KMS-encrypted;
                                  // null after the patient is purged
+  patientId?: string;            // present when entityType is 'patient' or 'slot' (derived from
+                                 // the AUDIT#<patientId> partition; a UUID, not PII) — the SPA
+                                 // joins it against the patient list for display
 }
 
 interface AppUser { email: string; status: string; createdAt: string }
@@ -95,7 +102,9 @@ with appropriate 4xx/5xx. 401 for missing/invalid token.
 | POST `/api/patients/:id/reactivate` | — | `Patient` |
 | POST `/api/patients/:id/purge` | — | `{ok: true}` |
 | GET `/api/patients/:id/history` | — | `SlotAssignment[]` (all dates, desc) |
-| GET `/api/schedule?from=YYYY-MM-DD&to=YYYY-MM-DD` | — | `{slots: SlotAssignment[], holidays: Holiday[]}` |
+| GET `/api/patients/:id/audit` | — | `AuditEntry[]` (that patient's audit entries, desc, detail decrypted) |
+| GET `/api/schedule?from=YYYY-MM-DD&to=YYYY-MM-DD` | — | `{slots: SlotAssignment[], holidays: Holiday[], weeks: WeekInfo[]}` (weeks whose Monday falls in range) |
+| PUT `/api/weeks` | `{weekStart, doctor}` — weekStart must be a Monday; empty doctor clears | `WeekInfo` |
 | PUT `/api/schedule/slot` | `{date, slot, patientId, status?}` — assign (status defaults `planifie`) or update status | `SlotAssignment` |
 | DELETE `/api/schedule/slot` | `{date, slot}` | `{ok: true}` |
 | PUT `/api/holidays` | `{date, label}` | `Holiday` |
@@ -119,6 +128,7 @@ PITR enabled. SSE with the customer-managed KMS key.
 | Patient | `PATIENT#<id>` | `META` | `PATIENT` | `<id>` | `enc` attr = KMS ciphertext (base64) of JSON `{firstName,lastName,fileNumber}`; removed on purge |
 | Slot | `SLOT#<date>` | `<slotId>` | `PATSLOT#<patientId>` | `<date>#<slotId>` | |
 | Holiday | `HOLIDAY#<date>` | `META` | `HOLIDAY` | `<date>` | |
+| Week | `WEEK#<monday>` | `META` | `WEEK` | `<monday>` | attr `doctor` (S); range query on gsi1 like holidays |
 | Settings | `SETTINGS` | `META` | — | — | |
 | Audit | `AUDIT#<entityKey>` | `<ts>#<shortRand>` | `AUDIT` | `<ts>#<shortRand>` | `encDetail` attr = KMS ciphertext; entityKey = patientId for patient actions so purge can sweep `pk = AUDIT#<patientId>` |
 
@@ -146,19 +156,33 @@ API base for the SPA is always relative `/api` (same origin). For local dev, Vit
 
 - **Connexion** — email/password, Cognito SRP; handles NEW_PASSWORD_REQUIRED challenge
   (first login after invitation). Idle auto-logout after 30 min of no pointer/keyboard activity.
-- **Horaire** (default) — week-by-week grid, Mon–Fri columns, rows R1/R2/DEP with labels
-  Régulier 1 / Régulier 2 / Dépannage. Prev/next week nav + "Aujourd'hui". Assign a patient to a
-  slot from a dropdown of actif patients; set status (Planifié/Donné/Absent/Annulé) with clear
-  visual coding; clear a slot. Mark/unmark a day "Férié" (label, e.g. "Fête du travail") —
-  férié days visually muted. Slots of purged patients show "Supprimé le <date>".
-- **Patients** — roster list (actif by default, toggle to show archived), add/edit
-  (name, file number, frequency as "X fois par Y semaine(s)", note), archive/reactivate,
-  purge with type-to-confirm dialog ("Cette action est définitive — tapez SUPPRIMER").
-  Per-patient history view (dates, slots, statuses).
+- **Horaire** (default) — week-by-week compact grid, Mon–Fri columns headed "DD/MM" (plus short
+  weekday), three unlabeled slot rows (no slot-name column). The whole 15-slot grid must fit
+  small/mobile viewports. Patient names render "Prénom Nom", small, no file number, no status
+  controls (the API status field stays but the UI always writes 'planifie'). Today's column is
+  visually highlighted when it's a weekday. Week header row: "Semaine du <date>" left-aligned,
+  and the week's doctor right-aligned — an inline-editable text field (PUT /api/weeks).
+  Assignment interaction: tap an empty slot to select it, then tap a patient card in the
+  "Patients actifs" palette below the grid (cards show name + frequency, no file number) →
+  assigned. Cards/assignments can also be dragged: palette→slot assigns, slot→slot moves,
+  and an assigned patient can be removed (tap the assigned cell → "Retirer", and/or drag to a
+  discard zone). Férié days are styled distinctly (muted + label) but scheduling there is NOT
+  blocked. Slots of purged patients show "Supprimé le <date>".
+- **Patients** — roster table (actif by default, toggle for archived): single "Nom" column with
+  full name as "Prénom Nom", plus N° dossier and Fréquence. No note field anywhere (API keeps
+  accepting it; UI drops it). Actions must be compact and mobile-friendly (icon buttons or a "⋯"
+  overflow menu, not wide labeled buttons): Modifier, Archiver/Réactiver, Historique, and
+  (archived only) purge with type-SUPPRIMER confirm.
 - **Impression** — pick start week + number of weeks (1–4); renders a print-optimized layout:
-  one grid per week (full name + file number in cells), the current actif roster with frequencies,
-  and the `infoBlock` (editable elsewhere in Réglages). `@media print` stylesheet, "Imprimer" button
-  → `window.print()`.
-- **Historique** — audit list, newest first, "load more" via cursor. Shows actor, time, summary,
-  and detail when present.
+  one grid per week (cells: "Prénom Nom" + file number — print is the ONLY place file numbers
+  appear with names), week doctor shown by each week table, férié days marked, then a
+  "Patients actifs" block (name, file number, frequency), and the `infoBlock`. `@media print`
+  stylesheet, "Imprimer" → `window.print()`.
+- **Historique** — audit list, newest first, cursor paging. Each entry shows time, actor, summary,
+  detail when present, AND the patient concerned when entityType is patient/slot: the SPA joins
+  entityId/patientId against the patient list to display "Prénom Nom" (or "Patient supprimé") —
+  names are never stored in audit summaries, the join happens client-side.
+- **Patient history** (modal from Patients) — merged, chronological: the patient's audit entries
+  (Créé / Modifié with short detail, actor, time) AND their slot assignments (date only, slot
+  irrelevant), from GET /api/patients/:id/audit + /history.
 - **Réglages** — edit infoBlock; user list + "Inviter" (email).

@@ -1,8 +1,42 @@
 import { randomUUID } from 'node:crypto';
 import { PutCommand } from '@aws-sdk/lib-dynamodb';
 import { ddb, TABLE } from './db';
-import { encryptString } from './crypto';
+import { decryptString, encryptString } from './crypto';
 import type { AuditEntry } from './types';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface AuditItem {
+  pk: string;
+  sk: string;
+  id: string;
+  timestamp: string;
+  actor: string;
+  action: string;
+  entityType: AuditEntry['entityType'];
+  entityId: string;
+  summary: string;
+  encDetail?: string;
+}
+
+/** Maps a stored audit item to an API AuditEntry (decrypts encDetail, derives patientId from pk). */
+export async function auditItemToEntry(it: AuditItem): Promise<AuditEntry> {
+  const entry: AuditEntry = {
+    id: it.id,
+    timestamp: it.timestamp,
+    actor: it.actor,
+    action: it.action,
+    entityType: it.entityType,
+    entityId: it.entityId,
+    summary: it.summary,
+    detail: it.encDetail ? await decryptString(it.encDetail) : null,
+  };
+  if (it.entityType === 'patient' || it.entityType === 'slot') {
+    const entityKey = it.pk.slice('AUDIT#'.length);
+    if (UUID_RE.test(entityKey)) entry.patientId = entityKey;
+  }
+  return entry;
+}
 
 export interface AuditInput {
   actor: string;

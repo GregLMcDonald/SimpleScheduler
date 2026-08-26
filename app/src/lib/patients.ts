@@ -8,12 +8,12 @@ export function formatFrequency(f: Frequency): string {
   return `${f.times} fois / ${f.perWeeks} semaines`;
 }
 
-/** « Tremblay, Marie » — noms complets; sécuritaire pour patient purgé. */
+/** « Marie Tremblay » — prénom puis nom; sécuritaire pour patient purgé. */
 export function patientFullName(p: Patient): string {
   if (p.status === 'supprime' || (!p.firstName && !p.lastName)) {
     return 'Patient supprimé';
   }
-  return `${p.lastName ?? ''}, ${p.firstName ?? ''}`.replace(/^, |, $/g, '');
+  return `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim();
 }
 
 export function sortPatientsByName(patients: Patient[]): Patient[] {

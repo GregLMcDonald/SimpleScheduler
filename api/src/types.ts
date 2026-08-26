@@ -30,6 +30,11 @@ export interface Holiday {
   label: string;
 }
 
+export interface WeekInfo {
+  weekStart: string;
+  doctor: string;
+}
+
 export interface Settings {
   infoBlock: string;
 }
@@ -39,10 +44,12 @@ export interface AuditEntry {
   timestamp: string;
   actor: string;
   action: string;
-  entityType: 'patient' | 'slot' | 'holiday' | 'settings' | 'user';
+  entityType: 'patient' | 'slot' | 'holiday' | 'week' | 'settings' | 'user';
   entityId: string;
   summary: string;
   detail: string | null;
+  /** Patient concerned (uuid, not PII) when entityType is patient/slot; omitted otherwise. */
+  patientId?: string;
 }
 
 export interface AppUser {
@@ -70,6 +77,11 @@ export function isValidDate(s: unknown): s is string {
 export function isWeekday(date: string): boolean {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
   return day >= 1 && day <= 5;
+}
+
+/** Monday check for a YYYY-MM-DD string. */
+export function isMonday(date: string): boolean {
+  return new Date(`${date}T00:00:00Z`).getUTCDay() === 1;
 }
 
 export function isSlotId(s: unknown): s is SlotId {

@@ -1,21 +1,8 @@
 import { Hono } from 'hono';
 import { QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { ddb, TABLE } from '../db';
-import { decryptString } from '../crypto';
+import { type AuditItem, auditItemToEntry } from '../audit';
 import type { AppEnv, AuditEntry } from '../types';
-
-interface AuditItem {
-  pk: string;
-  sk: string;
-  id: string;
-  timestamp: string;
-  actor: string;
-  action: string;
-  entityType: AuditEntry['entityType'];
-  entityId: string;
-  summary: string;
-  encDetail?: string;
-}
 
 function encodeCursor(key: Record<string, unknown>): string {
   return Buffer.from(JSON.stringify(key), 'utf8').toString('base64url');
@@ -66,18 +53,7 @@ audit.get('/', async (c) => {
   );
 
   const items = (out.Items ?? []) as AuditItem[];
-  const entries: AuditEntry[] = await Promise.all(
-    items.map(async (it) => ({
-      id: it.id,
-      timestamp: it.timestamp,
-      actor: it.actor,
-      action: it.action,
-      entityType: it.entityType,
-      entityId: it.entityId,
-      summary: it.summary,
-      detail: it.encDetail ? await decryptString(it.encDetail) : null,
-    })),
-  );
+  const entries: AuditEntry[] = await Promise.all(items.map(auditItemToEntry));
 
   const cursor = out.LastEvaluatedKey ? encodeCursor(out.LastEvaluatedKey) : null;
   return c.json({ entries, cursor });

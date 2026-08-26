@@ -78,6 +78,16 @@ export function formatDayMonth(d: Date | string): string {
   return dayMonthFmt.format(typeof d === 'string' ? parseIsoDate(d) : d);
 }
 
+const shortWeekdayFmt = new Intl.DateTimeFormat('fr-CA', { weekday: 'short' });
+
+/** « lun. 31/08 » — entête compact de colonne */
+export function formatShortDayMonth(d: Date | string): string {
+  const date = typeof d === 'string' ? parseIsoDate(d) : d;
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  return `${shortWeekdayFmt.format(date)} ${dd}/${mm}`;
+}
+
 /** « 31 août 2026 » */
 export function formatShortDate(d: Date | string): string {
   return shortDateFmt.format(typeof d === 'string' ? parseIsoDate(d) : d);

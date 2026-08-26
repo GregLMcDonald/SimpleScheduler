@@ -14,11 +14,7 @@ import {
 import { formatFrequency, patientFullName, sortPatientsByName } from '../lib/patients';
 import type { Holiday, Patient, SlotAssignment, SlotId, WeekInfo } from '../types';
 
-const SLOT_ROWS: { id: SlotId; label: string }[] = [
-  { id: 'R1', label: 'Régulier 1' },
-  { id: 'R2', label: 'Régulier 2' },
-  { id: 'DEP', label: 'Dépannage' },
-];
+const SLOT_ROWS: SlotId[] = ['R1', 'R2', 'DEP'];
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Une erreur inattendue est survenue.';
@@ -147,7 +143,6 @@ export function PrintPage() {
                 <table className="print-table">
                   <thead>
                     <tr>
-                      <th className="row-label-col" />
                       {days.map((day) => {
                         const iso = toIsoDate(day);
                         const holiday = holidayMap.get(iso);
@@ -163,21 +158,17 @@ export function PrintPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {SLOT_ROWS.map((row) => (
-                      <tr key={row.id}>
-                        <th scope="row">{row.label}</th>
+                    {SLOT_ROWS.map((rowId) => (
+                      <tr key={rowId}>
                         {days.map((day) => {
                           const iso = toIsoDate(day);
-                          const a = slotMap.get(`${iso}#${row.id}`);
+                          const a = slotMap.get(`${iso}#${rowId}`);
                           const p = a ? patientById.get(a.patientId) : undefined;
                           return (
                             <td key={iso}>
                               {a ? (
                                 p && p.status !== 'supprime' ? (
-                                  <>
-                                    <span className="print-name">{patientFullName(p)}</span>
-                                    <span className="print-file">Dossier {p.fileNumber}</span>
-                                  </>
+                                  <span className="print-name">{patientFullName(p)}</span>
                                 ) : (
                                   <span className="print-purged">Supprimé</span>
                                 )

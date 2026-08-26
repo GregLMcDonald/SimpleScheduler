@@ -8,3 +8,4 @@ dist/
 *.tfstate.backup
 *.tfplan
 .DS_Store
+tf.plan

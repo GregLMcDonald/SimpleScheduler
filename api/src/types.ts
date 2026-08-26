@@ -1,0 +1,99 @@
+export type Frequency = { times: number; perWeeks: number };
+export type PatientStatus = 'actif' | 'archive' | 'supprime';
+
+export interface Patient {
+  id: string;
+  status: PatientStatus;
+  firstName: string | null;
+  lastName: string | null;
+  fileNumber: string | null;
+  frequency: Frequency;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+}
+
+export type SlotId = 'R1' | 'R2' | 'DEP';
+export type SlotStatus = 'planifie' | 'donne' | 'absent' | 'annule';
+
+export interface SlotAssignment {
+  date: string;
+  slot: SlotId;
+  patientId: string;
+  status: SlotStatus;
+  updatedAt: string;
+}
+
+export interface Holiday {
+  date: string;
+  label: string;
+}
+
+export interface Settings {
+  infoBlock: string;
+}
+
+export interface AuditEntry {
+  id: string;
+  timestamp: string;
+  actor: string;
+  action: string;
+  entityType: 'patient' | 'slot' | 'holiday' | 'settings' | 'user';
+  entityId: string;
+  summary: string;
+  detail: string | null;
+}
+
+export interface AppUser {
+  email: string;
+  status: string;
+  createdAt: string;
+}
+
+/** Hono environment: variables attached by middleware. */
+export type AppEnv = { Variables: { actor: string } };
+
+export const SLOT_IDS: readonly SlotId[] = ['R1', 'R2', 'DEP'];
+export const SLOT_STATUSES: readonly SlotStatus[] = ['planifie', 'donne', 'absent', 'annule'];
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Valid YYYY-MM-DD calendar date. */
+export function isValidDate(s: unknown): s is string {
+  if (typeof s !== 'string' || !DATE_RE.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+/** Monday..Friday check for a YYYY-MM-DD string. */
+export function isWeekday(date: string): boolean {
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return day >= 1 && day <= 5;
+}
+
+export function isSlotId(s: unknown): s is SlotId {
+  return typeof s === 'string' && (SLOT_IDS as readonly string[]).includes(s);
+}
+
+export function isSlotStatus(s: unknown): s is SlotStatus {
+  return typeof s === 'string' && (SLOT_STATUSES as readonly string[]).includes(s);
+}
+
+/** frequency: times >= 1 (integer), perWeeks integer in 1..8 */
+export function isValidFrequency(f: unknown): f is Frequency {
+  if (typeof f !== 'object' || f === null) return false;
+  const { times, perWeeks } = f as Record<string, unknown>;
+  return (
+    typeof times === 'number' && Number.isInteger(times) && times >= 1 &&
+    typeof perWeeks === 'number' && Number.isInteger(perWeeks) && perWeeks >= 1 && perWeeks <= 8
+  );
+}
+
+export function isNonEmptyString(s: unknown): s is string {
+  return typeof s === 'string' && s.trim().length > 0;
+}
+
+export function formatFrequency(f: Frequency): string {
+  return `${f.times} fois par ${f.perWeeks} semaine${f.perWeeks > 1 ? 's' : ''}`;
+}

@@ -1,0 +1,227 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useApi } from '../api/client';
+import { ErrorBox, Loading } from '../components/Feedback';
+import {
+  addDays,
+  formatDayMonth,
+  mondayOf,
+  nextMonday,
+  parseIsoDate,
+  toIsoDate,
+  weekLabel,
+  weekdaysOf,
+} from '../lib/dates';
+import { formatFrequency, patientFullName, sortPatientsByName } from '../lib/patients';
+import type { Holiday, Patient, SlotAssignment, SlotId } from '../types';
+
+const SLOT_ROWS: { id: SlotId; label: string }[] = [
+  { id: 'R1', label: 'Régulier 1' },
+  { id: 'R2', label: 'Régulier 2' },
+  { id: 'DEP', label: 'Dépannage' },
+];
+
+function errMessage(err: unknown): string {
+  return err instanceof Error ? err.message : 'Une erreur inattendue est survenue.';
+}
+
+export function PrintPage() {
+  const api = useApi();
+  const [startIso, setStartIso] = useState(() => toIsoDate(nextMonday()));
+  const [weeks, setWeeks] = useState(1);
+  const [slots, setSlots] = useState<SlotAssignment[]>([]);
+  const [holidays, setHolidays] = useState<Holiday[]>([]);
+  const [patients, setPatients] = useState<Patient[]>([]);
+  const [infoBlock, setInfoBlock] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const startMonday = useMemo(() => mondayOf(parseIsoDate(startIso)), [startIso]);
+  const weekMondays = useMemo(
+    () => Array.from({ length: weeks }, (_, i) => addDays(startMonday, i * 7)),
+    [startMonday, weeks],
+  );
+
+  const fromIso = toIsoDate(weekMondays[0]);
+  const toIsoEnd = toIsoDate(addDays(weekMondays[weekMondays.length - 1], 4));
+
+  const load = useCallback(async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      const [schedule, patientList, settings] = await Promise.all([
+        api.getSchedule(fromIso, toIsoEnd),
+        api.listPatients(),
+        api.getSettings(),
+      ]);
+      setSlots(schedule.slots);
+      setHolidays(schedule.holidays);
+      setPatients(patientList);
+      setInfoBlock(settings.infoBlock);
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [api, fromIso, toIsoEnd]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const patientById = useMemo(() => {
+    const map = new Map<string, Patient>();
+    for (const p of patients) map.set(p.id, p);
+    return map;
+  }, [patients]);
+
+  const slotMap = useMemo(() => {
+    const map = new Map<string, SlotAssignment>();
+    for (const s of slots) map.set(`${s.date}#${s.slot}`, s);
+    return map;
+  }, [slots]);
+
+  const holidayMap = useMemo(() => {
+    const map = new Map<string, Holiday>();
+    for (const h of holidays) map.set(h.date, h);
+    return map;
+  }, [holidays]);
+
+  const roster = useMemo(
+    () => sortPatientsByName(patients.filter((p) => p.status === 'actif')),
+    [patients],
+  );
+
+  return (
+    <div>
+      <div className="page-header no-print">
+        <h1>Impression</h1>
+        <div className="print-controls">
+          <label className="field field-inline">
+            <span>Semaine de début</span>
+            <input
+              type="date"
+              value={startIso}
+              onChange={(e) => e.target.value && setStartIso(toIsoDate(mondayOf(parseIsoDate(e.target.value))))}
+            />
+          </label>
+          <label className="field field-inline">
+            <span>Nombre de semaines</span>
+            <select value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>
+              <option value={1}>1</option>
+              <option value={2}>2</option>
+              <option value={3}>3</option>
+              <option value={4}>4</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => window.print()}
+            disabled={loading || !!error}
+          >
+            Imprimer
+          </button>
+        </div>
+      </div>
+
+      {loading ? (
+        <Loading label="Préparation du document…" />
+      ) : error ? (
+        <ErrorBox message={error} onRetry={() => void load()} />
+      ) : (
+        <div className="print-document">
+          <h1 className="print-title">Horaire des traitements ECT</h1>
+
+          {weekMondays.map((monday) => {
+            const days = weekdaysOf(monday);
+            return (
+              <section key={toIsoDate(monday)} className="print-week">
+                <h2>{weekLabel(monday)}</h2>
+                <table className="print-table">
+                  <thead>
+                    <tr>
+                      <th className="row-label-col" />
+                      {days.map((day) => {
+                        const iso = toIsoDate(day);
+                        const holiday = holidayMap.get(iso);
+                        return (
+                          <th key={iso}>
+                            {formatDayMonth(day)}
+                            {holiday && (
+                              <span className="print-holiday">FÉRIÉ — {holiday.label}</span>
+                            )}
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {SLOT_ROWS.map((row) => (
+                      <tr key={row.id}>
+                        <th scope="row">{row.label}</th>
+                        {days.map((day) => {
+                          const iso = toIsoDate(day);
+                          const a = slotMap.get(`${iso}#${row.id}`);
+                          const p = a ? patientById.get(a.patientId) : undefined;
+                          return (
+                            <td key={iso}>
+                              {a ? (
+                                p && p.status !== 'supprime' ? (
+                                  <>
+                                    <span className="print-name">{patientFullName(p)}</span>
+                                    <span className="print-file">Dossier {p.fileNumber}</span>
+                                  </>
+                                ) : (
+                                  <span className="print-purged">Supprimé</span>
+                                )
+                              ) : (
+                                ''
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            );
+          })}
+
+          <section className="print-roster">
+            <h2>Patients au registre</h2>
+            {roster.length === 0 ? (
+              <p>Aucun patient actif.</p>
+            ) : (
+              <table className="print-table">
+                <thead>
+                  <tr>
+                    <th>Nom</th>
+                    <th>N° dossier</th>
+                    <th>Fréquence</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {roster.map((p) => (
+                    <tr key={p.id}>
+                      <td>{patientFullName(p)}</td>
+                      <td>{p.fileNumber}</td>
+                      <td>{formatFrequency(p.frequency)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+
+          {infoBlock.trim() && (
+            <section className="print-info">
+              <h2>Informations pour l’équipe</h2>
+              <p className="info-block-text">{infoBlock}</p>
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

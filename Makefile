@@ -1,5 +1,6 @@
 PROFILE := readers-advance
-TF := terraform -chdir=infra
+# Ambient AWS_ACCESS_KEY_ID/SECRET (other account) must not override the profile.
+TF := env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN -u AWS_PROFILE terraform -chdir=infra
 
 .PHONY: build build-api build-app plan apply deploy-app invite
 

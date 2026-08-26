@@ -84,8 +84,14 @@ resource "aws_lambda_function" "api" {
   memory_size   = 256
   timeout       = 15
 
-  filename         = "${path.module}/../api/dist/lambda.zip"
-  source_code_hash = filebase64sha256("${path.module}/../api/dist/lambda.zip")
+  # The zip is built separately (api/). The fileexists guard lets
+  # `terraform validate` pass before the first build.
+  filename = "${path.module}/../api/dist/lambda.zip"
+  source_code_hash = (
+    fileexists("${path.module}/../api/dist/lambda.zip")
+    ? filebase64sha256("${path.module}/../api/dist/lambda.zip")
+    : null
+  )
 
   environment {
     variables = {

@@ -1,0 +1,126 @@
+import { useMemo } from 'react';
+import { useAuth } from '../auth/AuthContext';
+import type {
+  AppUser,
+  AuditResponse,
+  Frequency,
+  Holiday,
+  Patient,
+  ScheduleResponse,
+  Settings,
+  SlotAssignment,
+  SlotId,
+  SlotStatus,
+} from '../types';
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export interface Api {
+  listPatients(): Promise<Patient[]>;
+  createPatient(body: {
+    firstName: string;
+    lastName: string;
+    fileNumber: string;
+    frequency: Frequency;
+    note?: string;
+  }): Promise<Patient>;
+  updatePatient(
+    id: string,
+    body: Partial<{
+      firstName: string;
+      lastName: string;
+      fileNumber: string;
+      frequency: Frequency;
+      note: string;
+    }>,
+  ): Promise<Patient>;
+  archivePatient(id: string): Promise<Patient>;
+  reactivatePatient(id: string): Promise<Patient>;
+  purgePatient(id: string): Promise<{ ok: true }>;
+  patientHistory(id: string): Promise<SlotAssignment[]>;
+  getSchedule(from: string, to: string): Promise<ScheduleResponse>;
+  putSlot(body: {
+    date: string;
+    slot: SlotId;
+    patientId: string;
+    status?: SlotStatus;
+  }): Promise<SlotAssignment>;
+  clearSlot(body: { date: string; slot: SlotId }): Promise<{ ok: true }>;
+  putHoliday(body: { date: string; label: string }): Promise<Holiday>;
+  deleteHoliday(body: { date: string }): Promise<{ ok: true }>;
+  getSettings(): Promise<Settings>;
+  putSettings(body: { infoBlock: string }): Promise<Settings>;
+  getAudit(limit?: number, cursor?: string | null): Promise<AuditResponse>;
+  listUsers(): Promise<AppUser[]>;
+  inviteUser(email: string): Promise<{ ok: true }>;
+}
+
+/** Client API — attache le jeton d'identité; déconnecte sur 401. */
+export function useApi(): Api {
+  const { getIdToken, signOut } = useAuth();
+
+  return useMemo(() => {
+    async function request<T>(path: string, init?: RequestInit): Promise<T> {
+      const token = await getIdToken();
+      let res: Response;
+      try {
+        res = await fetch(`/api${path}`, {
+          ...init,
+          headers: {
+            ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+            Authorization: `Bearer ${token}`,
+            ...(init?.headers ?? {}),
+          },
+        });
+      } catch {
+        throw new ApiError(0, 'Erreur réseau. Vérifiez votre connexion.');
+      }
+      if (res.status === 401) {
+        signOut('Votre session est expirée. Veuillez vous reconnecter.');
+        throw new ApiError(401, 'Session expirée');
+      }
+      if (!res.ok) {
+        let message = `Erreur du serveur (${res.status}).`;
+        try {
+          const body = (await res.json()) as { error?: string };
+          if (body?.error) message = body.error;
+        } catch {
+          // corps non JSON — message générique
+        }
+        throw new ApiError(res.status, message);
+      }
+      return (await res.json()) as T;
+    }
+
+    const json = (body: unknown): RequestInit['body'] => JSON.stringify(body);
+
+    const api: Api = {
+      listPatients: () => request('/patients'),
+      createPatient: (body) => request('/patients', { method: 'POST', body: json(body) }),
+      updatePatient: (id, body) =>
+        request(`/patients/${id}`, { method: 'PUT', body: json(body) }),
+      archivePatient: (id) => request(`/patients/${id}/archive`, { method: 'POST' }),
+      reactivatePatient: (id) => request(`/patients/${id}/reactivate`, { method: 'POST' }),
+      purgePatient: (id) => request(`/patients/${id}/purge`, { method: 'POST' }),
+      patientHistory: (id) => request(`/patients/${id}/history`),
+      getSchedule: (from, to) => request(`/schedule?from=${from}&to=${to}`),
+      putSlot: (body) => request('/schedule/slot', { method: 'PUT', body: json(body) }),
+      clearSlot: (body) => request('/schedule/slot', { method: 'DELETE', body: json(body) }),
+      putHoliday: (body) => request('/holidays', { method: 'PUT', body: json(body) }),
+      deleteHoliday: (body) => request('/holidays', { method: 'DELETE', body: json(body) }),
+      getSettings: () => request('/settings'),
+      putSettings: (body) => request('/settings', { method: 'PUT', body: json(body) }),
+      getAudit: (limit = 50, cursor) =>
+        request(`/audit?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`),
+      listUsers: () => request('/users'),
+      inviteUser: (email) => request('/users/invite', { method: 'POST', body: json({ email }) }),
+    };
+    return api;
+  }, [getIdToken, signOut]);
+}

@@ -1,0 +1,66 @@
+// Types miroir du contrat technique (docs/CONTRACT.md)
+
+export type Frequency = { times: number; perWeeks: number }; // "3 fois par 1 semaine"
+
+export type PatientStatus = 'actif' | 'archive' | 'supprime';
+
+export interface Patient {
+  id: string;
+  status: PatientStatus;
+  firstName: string | null; // null ssi status === 'supprime' (purgé)
+  lastName: string | null;
+  fileNumber: string | null;
+  frequency: Frequency;
+  note: string;
+  createdAt: string; // ISO 8601
+  updatedAt: string;
+  deletedAt: string | null;
+}
+
+export type SlotId = 'R1' | 'R2' | 'DEP';
+
+export type SlotStatus = 'planifie' | 'donne' | 'absent' | 'annule';
+
+export interface SlotAssignment {
+  date: string; // YYYY-MM-DD (jour de semaine)
+  slot: SlotId;
+  patientId: string;
+  status: SlotStatus;
+  updatedAt: string;
+}
+
+export interface Holiday {
+  date: string;
+  label: string;
+}
+
+export interface Settings {
+  infoBlock: string;
+}
+
+export interface AuditEntry {
+  id: string;
+  timestamp: string; // ISO 8601
+  actor: string;
+  action: string;
+  entityType: 'patient' | 'slot' | 'holiday' | 'settings' | 'user';
+  entityId: string;
+  summary: string;
+  detail: string | null;
+}
+
+export interface AppUser {
+  email: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface ScheduleResponse {
+  slots: SlotAssignment[];
+  holidays: Holiday[];
+}
+
+export interface AuditResponse {
+  entries: AuditEntry[];
+  cursor: string | null;
+}

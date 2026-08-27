@@ -15,6 +15,7 @@ export interface Patient {
   createdAt: string; // ISO 8601
   updatedAt: string;
   deletedAt: string | null;
+  lastTreatment: string | null; // réponse seulement — date (YYYY-MM-DD) du traitement le plus récent (<= aujourd'hui)
 }
 
 export type SlotId = 'R1' | 'R2' | 'DEP';

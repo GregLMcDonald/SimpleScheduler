@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/client';
 import { Modal } from '../components/Modal';
 import { ErrorBox, Loading } from '../components/Feedback';
 import {
+  formatDdMm,
   formatShortDate,
   formatShortDayMonth,
   mondayOf,
@@ -10,7 +11,12 @@ import {
   weekLabel,
   weekdaysOf,
 } from '../lib/dates';
-import { formatFrequency, patientFullName, sortPatientsByName } from '../lib/patients';
+import {
+  formatFrequencyInterval,
+  formatFrequencyRatio,
+  patientFullName,
+  sortPatientsByName,
+} from '../lib/patients';
 import type { Holiday, Patient, SlotAssignment, SlotId, WeekInfo } from '../types';
 
 const SLOT_IDS: SlotId[] = ['R1', 'R2', 'DEP']; // ordre des rangées : R1, R2, DEP
@@ -29,6 +35,26 @@ function errMessage(err: unknown): string {
 function splitKey(key: string): { date: string; slot: SlotId } {
   const [date, slot] = key.split('#');
   return { date, slot: slot as SlotId };
+}
+
+// Représentation de la fréquence dans la palette : « X:Y » ou intervalle en jours
+type FreqMode = 'ratio' | 'interval';
+const FREQ_MODE_KEY = 'horaire.freqMode';
+
+function loadFreqMode(): FreqMode {
+  try {
+    return localStorage.getItem(FREQ_MODE_KEY) === 'interval' ? 'interval' : 'ratio';
+  } catch {
+    return 'ratio';
+  }
+}
+
+function saveFreqMode(mode: FreqMode) {
+  try {
+    localStorage.setItem(FREQ_MODE_KEY, mode);
+  } catch {
+    // stockage local indisponible — préférence non persistée
+  }
 }
 
 type DragSource =
@@ -62,9 +88,10 @@ export function SchedulePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [holidayDialog, setHolidayDialog] = useState<string | null>(null); // date
-  const [holidayLabel, setHolidayLabel] = useState('');
+
+  // Palette : représentation de la fréquence + aide
+  const [freqMode, setFreqMode] = useState<FreqMode>(loadFreqMode);
+  const [freqHelpOpen, setFreqHelpOpen] = useState(false);
 
   // Sélection tactile (case vide OU carte patient), menu « Retirer » sur case attribuée
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
@@ -420,42 +447,14 @@ export function SchedulePage() {
     }
   }
 
-  // --- Fériés ---
+  // --- Palette : bascule de la représentation de la fréquence ---
 
-  async function mutate(fn: () => Promise<unknown>) {
-    setBusy(true);
-    setActionError(null);
-    try {
-      await fn();
-      await load();
-    } catch (err) {
-      setActionError(errMessage(err));
-    } finally {
-      setBusy(false);
-    }
+  function changeFreqMode(mode: FreqMode) {
+    setFreqMode(mode);
+    saveFreqMode(mode);
   }
 
-  function toggleHoliday(date: string) {
-    const existing = holidayMap.get(date);
-    if (existing) {
-      if (!window.confirm(`Retirer le férié « ${existing.label} » du ${formatShortDate(date)} ?`)) {
-        return;
-      }
-      void mutate(() => api.deleteHoliday({ date }));
-    } else {
-      setHolidayLabel('');
-      setHolidayDialog(date);
-    }
-  }
-
-  function submitHoliday(e: FormEvent) {
-    e.preventDefault();
-    const date = holidayDialog;
-    const label = holidayLabel.trim();
-    if (!date || !label) return;
-    setHolidayDialog(null);
-    void mutate(() => api.putHoliday({ date, label }));
-  }
+  const formatPaletteFrequency = freqMode === 'interval' ? formatFrequencyInterval : formatFrequencyRatio;
 
   // --- Médecin de la semaine ---
 
@@ -585,14 +584,6 @@ export function SchedulePage() {
                               Férié — {holiday.label}
                             </span>
                           )}
-                          <button
-                            type="button"
-                            className="btn-link holiday-toggle"
-                            disabled={busy}
-                            onClick={() => toggleHoliday(iso)}
-                          >
-                            {holiday ? 'Retirer férié' : 'Férié'}
-                          </button>
                         </div>
                       </th>
                     );
@@ -689,48 +680,87 @@ export function SchedulePage() {
           </div>
 
           <section className="palette" aria-label="Patients actifs">
-            <h2>Patients actifs</h2>
+            <div className="palette-head">
+              <h2>Patients actifs</h2>
+              <div className="palette-tools">
+                <div className="seg-control" role="group" aria-label="Représentation de la fréquence">
+                  <button
+                    type="button"
+                    className={`seg-option${freqMode === 'ratio' ? ' seg-active' : ''}`}
+                    aria-pressed={freqMode === 'ratio'}
+                    onClick={() => changeFreqMode('ratio')}
+                  >
+                    X:Y
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-option${freqMode === 'interval' ? ' seg-active' : ''}`}
+                    aria-pressed={freqMode === 'interval'}
+                    onClick={() => changeFreqMode('interval')}
+                  >
+                    Jours
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="help-btn"
+                  aria-label="Aide sur la représentation de la fréquence"
+                  onClick={() => setFreqHelpOpen(true)}
+                >
+                  ?
+                </button>
+              </div>
+            </div>
             {actifPatients.length === 0 ? (
               <p className="empty-state">Aucun patient actif au registre.</p>
             ) : (
-              <div className="palette-cards">
+              <div className="palette-list">
+                <div className="palette-row palette-list-head" aria-hidden="true">
+                  <span />
+                  <span className="palette-col-label">Fréq.</span>
+                  <span className="palette-col-label">Dernier tx</span>
+                </div>
                 {actifPatients.map((p) => {
                   const isDragSource =
                     drag?.source.kind === 'palette' && drag.source.patientId === p.id;
                   const count = assignedCounts.get(p.id) ?? 0;
                   return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      className={`palette-card${selectedPatient === p.id ? ' palette-selected' : ''}${isDragSource ? ' slot-dragging' : ''}`}
-                      onClick={() => onCardClick(p.id)}
-                      onPointerDown={(e) =>
-                        onDragPointerDown(
-                          e,
-                          { kind: 'palette', patientId: p.id },
-                          patientFullName(p),
-                        )
-                      }
-                      onPointerMove={onDragPointerMove}
-                      onPointerUp={onDragPointerUp}
-                      onPointerCancel={onDragPointerCancel}
-                      onContextMenu={(e) => e.preventDefault()}
-                    >
-                      <span className="palette-name">{patientFullName(p)}</span>
-                      <span className="palette-freq">{formatFrequency(p.frequency)}</span>
-                      {count > 0 && (
-                        <span
-                          className="palette-count"
-                          title={
-                            count > 1
-                              ? `${count} cases attribuées cette semaine`
-                              : '1 case attribuée cette semaine'
-                          }
-                        >
-                          {count}
-                        </span>
-                      )}
-                    </button>
+                    <div key={p.id} className="palette-row">
+                      <button
+                        type="button"
+                        className={`palette-card${selectedPatient === p.id ? ' palette-selected' : ''}${isDragSource ? ' slot-dragging' : ''}`}
+                        onClick={() => onCardClick(p.id)}
+                        onPointerDown={(e) =>
+                          onDragPointerDown(
+                            e,
+                            { kind: 'palette', patientId: p.id },
+                            patientFullName(p),
+                          )
+                        }
+                        onPointerMove={onDragPointerMove}
+                        onPointerUp={onDragPointerUp}
+                        onPointerCancel={onDragPointerCancel}
+                        onContextMenu={(e) => e.preventDefault()}
+                      >
+                        <span className="palette-name">{patientFullName(p)}</span>
+                        {count > 0 && (
+                          <span
+                            className="palette-count"
+                            title={
+                              count > 1
+                                ? `${count} cases attribuées cette semaine`
+                                : '1 case attribuée cette semaine'
+                            }
+                          >
+                            {count}
+                          </span>
+                        )}
+                      </button>
+                      <span className="palette-freq">{formatPaletteFrequency(p.frequency)}</span>
+                      <span className="palette-last" title="Date du dernier traitement">
+                        {p.lastTreatment ? formatDdMm(p.lastTreatment) : '—'}
+                      </span>
+                    </div>
                   );
                 })}
               </div>
@@ -757,29 +787,21 @@ export function SchedulePage() {
         </div>
       )}
 
-      {holidayDialog && (
-        <Modal title={`Férié — ${formatShortDate(holidayDialog)}`} onClose={() => setHolidayDialog(null)}>
-          <form onSubmit={submitHoliday}>
-            <label className="field">
-              <span>Nom du férié</span>
-              <input
-                type="text"
-                value={holidayLabel}
-                onChange={(e) => setHolidayLabel(e.target.value)}
-                placeholder="ex. Fête du travail"
-                required
-                autoFocus
-              />
-            </label>
-            <div className="modal-actions">
-              <button type="button" className="btn btn-secondary" onClick={() => setHolidayDialog(null)}>
-                Annuler
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={!holidayLabel.trim()}>
-                Marquer férié
-              </button>
-            </div>
-          </form>
+      {freqHelpOpen && (
+        <Modal title="Fréquence — deux représentations" onClose={() => setFreqHelpOpen(false)}>
+          <p>
+            <strong>X:Y</strong> — X traitements par période de Y semaines.
+          </p>
+          <p>
+            <strong>Intervalle (jours)</strong> — nombre de jours entiers entre deux traitements,
+            soit floor(7 · Y / X).
+          </p>
+          <p className="section-hint">Exemple : 3:1 → 2 j ; 1:2 → 14 j.</p>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-primary" onClick={() => setFreqHelpOpen(false)}>
+              Fermer
+            </button>
+          </div>
         </Modal>
       )}
     </div>

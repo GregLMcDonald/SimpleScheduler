@@ -4,21 +4,18 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import type { CognitoUser, CognitoUserSession } from 'amazon-cognito-identity-js';
 import { getCurrentSession, getUserPool } from './cognito';
 
-const IDLE_LIMIT_MS = 30 * 60 * 1000; // 30 minutes
-
 export interface AuthContextValue {
   /** Courriel de l'utilisateur connecté, ou null si déconnecté. */
   email: string | null;
   /** Vrai tant que la session initiale n'a pas été vérifiée. */
   loading: boolean;
-  /** Message affiché sur l'écran de connexion (ex.: expiration par inactivité). */
+  /** Message affiché sur l'écran de connexion (ex.: session expirée). */
   loginMessage: string | null;
   clearLoginMessage: () => void;
   /** Jeton d'identité valide (rafraîchi automatiquement au besoin). */
@@ -45,7 +42,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [email, setEmail] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loginMessage, setLoginMessage] = useState<string | null>(null);
-  const lastActivityRef = useRef<number>(Date.now());
 
   const signOut = useCallback((message?: string) => {
     try {
@@ -83,38 +79,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [signOut]);
 
   const onSignedIn = useCallback((_user: CognitoUser, session: CognitoUserSession) => {
-    lastActivityRef.current = Date.now();
     setLoginMessage(null);
     setEmail(emailFromSession(session));
   }, []);
-
-  // Déconnexion automatique après 30 minutes d'inactivité.
-  useEffect(() => {
-    if (!email) return;
-    lastActivityRef.current = Date.now();
-    const markActivity = () => {
-      lastActivityRef.current = Date.now();
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') markActivity();
-    };
-    window.addEventListener('pointerdown', markActivity);
-    window.addEventListener('pointermove', markActivity);
-    window.addEventListener('keydown', markActivity);
-    document.addEventListener('visibilitychange', onVisibility);
-    const interval = window.setInterval(() => {
-      if (Date.now() - lastActivityRef.current >= IDLE_LIMIT_MS) {
-        signOut('Session expirée par inactivité');
-      }
-    }, 30 * 1000);
-    return () => {
-      window.removeEventListener('pointerdown', markActivity);
-      window.removeEventListener('pointermove', markActivity);
-      window.removeEventListener('keydown', markActivity);
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.clearInterval(interval);
-    };
-  }, [email, signOut]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

@@ -1,10 +1,33 @@
 import { Hono } from 'hono';
-import { DeleteCommand, GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
+import { DeleteCommand, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { ddb, TABLE } from '../db';
 import { writeAudit } from '../audit';
-import { type AppEnv, isNonEmptyString, isValidDate } from '../types';
+import { type AppEnv, type Holiday, isNonEmptyString, isValidDate } from '../types';
 
 export const holidays = new Hono<AppEnv>();
+
+// GET /api/holidays — all holidays, ascending by date
+holidays.get('/', async (c) => {
+  const items: Holiday[] = [];
+  let lastKey: Record<string, unknown> | undefined;
+  do {
+    const out = await ddb.send(
+      new QueryCommand({
+        TableName: TABLE,
+        IndexName: 'gsi1',
+        KeyConditionExpression: 'gsi1pk = :pk',
+        ExpressionAttributeValues: { ':pk': 'HOLIDAY' },
+        ExclusiveStartKey: lastKey,
+      }),
+    );
+    for (const it of (out.Items ?? []) as (Holiday & Record<string, unknown>)[]) {
+      items.push({ date: it.date, label: it.label });
+    }
+    lastKey = out.LastEvaluatedKey;
+  } while (lastKey);
+
+  return c.json(items);
+});
 
 // PUT /api/holidays — {date, label}
 holidays.put('/', async (c) => {

@@ -4,6 +4,7 @@ import { ErrorBox, Loading } from '../components/Feedback';
 import {
   addDays,
   formatDayMonth,
+  formatLongDate,
   mondayOf,
   nextMonday,
   parseIsoDate,
@@ -129,6 +130,7 @@ export function PrintPage() {
       ) : (
         <div className="print-document">
           <h1 className="print-title">Horaire des traitements ECT</h1>
+          <p className="print-date">Imprimé le {formatLongDate(new Date())}</p>
 
           {weekMondays.map((monday) => {
             const days = weekdaysOf(monday);

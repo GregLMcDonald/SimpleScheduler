@@ -8,8 +8,8 @@ import {
 } from 'react';
 import { useApi } from '../api/client';
 import { ErrorBox, Loading } from '../components/Feedback';
-import { formatShortDate } from '../lib/dates';
-import type { AppUser } from '../types';
+import { formatLongDate, formatShortDate } from '../lib/dates';
+import type { AppUser, Holiday } from '../types';
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Une erreur inattendue est survenue.';
@@ -32,14 +32,24 @@ export function SettingsPage() {
   const [initialsDraft, setInitialsDraft] = useState('');
   const [initialsError, setInitialsError] = useState<string | null>(null);
   const initialsCancelled = useRef(false);
+  const [holidays, setHolidays] = useState<Holiday[]>([]);
+  const [holidayDate, setHolidayDate] = useState('');
+  const [holidayLabel, setHolidayLabel] = useState('');
+  const [holidayBusy, setHolidayBusy] = useState(false);
+  const [holidayError, setHolidayError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
     setLoading(true);
     try {
-      const [settings, userList] = await Promise.all([api.getSettings(), api.listUsers()]);
+      const [settings, userList, holidayList] = await Promise.all([
+        api.getSettings(),
+        api.listUsers(),
+        api.listHolidays(),
+      ]);
       setInfoBlock(settings.infoBlock);
       setUsers(userList);
+      setHolidays(holidayList);
     } catch (err) {
       setError(errMessage(err));
     } finally {
@@ -105,6 +115,45 @@ export function SettingsPage() {
       setUsers((prev) => prev.map((u) => (u.email === email ? updated : u)));
     } catch (err) {
       setInitialsError(errMessage(err));
+    }
+  }
+
+  async function addHoliday(e: FormEvent) {
+    e.preventDefault();
+    const date = holidayDate;
+    const label = holidayLabel.trim();
+    if (!date || !label) return;
+    setHolidayBusy(true);
+    setHolidayError(null);
+    try {
+      const saved = await api.putHoliday({ date, label });
+      setHolidays((prev) =>
+        [...prev.filter((h) => h.date !== saved.date), saved].sort((a, b) =>
+          a.date.localeCompare(b.date),
+        ),
+      );
+      setHolidayDate('');
+      setHolidayLabel('');
+    } catch (err) {
+      setHolidayError(errMessage(err));
+    } finally {
+      setHolidayBusy(false);
+    }
+  }
+
+  async function deleteHoliday(h: Holiday) {
+    if (!window.confirm(`Retirer le férié « ${h.label} » du ${formatShortDate(h.date)} ?`)) {
+      return;
+    }
+    setHolidayBusy(true);
+    setHolidayError(null);
+    try {
+      await api.deleteHoliday({ date: h.date });
+      setHolidays((prev) => prev.filter((x) => x.date !== h.date));
+    } catch (err) {
+      setHolidayError(errMessage(err));
+    } finally {
+      setHolidayBusy(false);
     }
   }
 
@@ -250,6 +299,66 @@ export function SettingsPage() {
             Invitation envoyée — un mot de passe temporaire a été transmis par courriel.
           </p>
         )}
+      </section>
+
+      <section className="settings-section">
+        <h2>Jours fériés</h2>
+        <p className="section-hint">
+          Les fériés sont mis en évidence à l’Horaire et à l’Impression, sans bloquer la
+          planification. Enregistrer une date déjà inscrite en modifie le nom.
+        </p>
+        {holidayError && <ErrorBox message={holidayError} />}
+        {holidays.length === 0 ? (
+          <p className="empty-state">Aucun jour férié inscrit.</p>
+        ) : (
+          <ul className="holiday-list">
+            {[...holidays]
+              .sort((a, b) => a.date.localeCompare(b.date))
+              .map((h) => (
+                <li key={h.date} className="holiday-row">
+                  <span className="holiday-date">{formatLongDate(h.date)}</span>
+                  <span className="holiday-name">{h.label}</span>
+                  <button
+                    type="button"
+                    className="btn-link btn-link-danger"
+                    disabled={holidayBusy}
+                    onClick={() => void deleteHoliday(h)}
+                  >
+                    Retirer
+                  </button>
+                </li>
+              ))}
+          </ul>
+        )}
+
+        <form className="holiday-form" onSubmit={addHoliday}>
+          <label className="field field-inline">
+            <span>Date</span>
+            <input
+              type="date"
+              value={holidayDate}
+              onChange={(e) => setHolidayDate(e.target.value)}
+              required
+            />
+          </label>
+          <label className="field field-inline">
+            <span>Nom</span>
+            <input
+              type="text"
+              value={holidayLabel}
+              onChange={(e) => setHolidayLabel(e.target.value)}
+              placeholder="ex. Fête du travail"
+              required
+            />
+          </label>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={holidayBusy || !holidayDate || !holidayLabel.trim()}
+          >
+            {holidayBusy ? 'Enregistrement…' : 'Ajouter'}
+          </button>
+        </form>
       </section>
     </div>
   );

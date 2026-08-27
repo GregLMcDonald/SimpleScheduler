@@ -672,17 +672,6 @@ h3 {
   white-space: nowrap;
 }
 
-.holiday-toggle {
-  align-self: flex-start;
-  padding: 0;
-  font-size: 0.7rem;
-  color: var(--ink-faint);
-}
-
-.holiday-toggle:hover:not(:disabled) {
-  color: var(--accent);
-}
-
 .cell-holiday,
 th.day-holiday {
   background: #f3f4f6;
@@ -821,25 +810,117 @@ button.slot-empty:hover:not(:disabled) {
 
 .palette h2 {
   font-size: 1.05rem;
+  margin: 0;
+}
+
+/* Entête de la palette : titre + bascule X:Y / Jours + aide */
+
+.palette-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
   margin-bottom: 0.6rem;
 }
 
-.palette-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+.palette-tools {
+  display: flex;
+  align-items: center;
   gap: 0.5rem;
+}
+
+.seg-control {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  padding: 2px;
+}
+
+.seg-option {
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  background: none;
+  border: none;
+  border-radius: 999px;
+  padding: 0.3rem 0.7rem;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.seg-option:hover:not(.seg-active) {
+  color: var(--accent);
+}
+
+.seg-option.seg-active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.help-btn {
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-faint);
+  color: var(--ink-soft);
+  background: var(--card);
+  cursor: pointer;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.help-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Liste de la palette : une colonne, une rangée par patient */
+
+.palette-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.palette-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 3.4rem 4.4rem;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.palette-list-head {
+  gap: 0.5rem;
+}
+
+.palette-col-label {
+  font-size: 0.68rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-faint);
+  white-space: nowrap;
 }
 
 .palette-card {
   position: relative;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.1rem;
+  align-items: center;
+  min-width: 0;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 0.5rem 0.65rem;
+  padding: 0.45rem 0.65rem;
   font: inherit;
   text-align: left;
   cursor: grab;
@@ -884,11 +965,25 @@ button.slot-empty:hover:not(:disabled) {
 .palette-name {
   font-weight: 600;
   font-size: 0.88rem;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .palette-freq {
-  font-size: 0.78rem;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Colonne « Dernier tx » — date du dernier traitement, en retrait discret */
+.palette-last {
+  font-size: 0.82rem;
   color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .palette-hint {
@@ -1371,6 +1466,74 @@ button.slot-empty:hover:not(:disabled) {
   min-width: 280px;
 }
 
+/* Jours fériés — liste et formulaire d'ajout */
+
+.holiday-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.holiday-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--line-soft);
+  min-height: 44px;
+}
+
+.holiday-row:last-child {
+  border-bottom: none;
+}
+
+.holiday-date {
+  flex: none;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+  text-transform: capitalize;
+}
+
+.holiday-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.holiday-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+  flex-wrap: wrap;
+}
+
+.holiday-form .field-inline {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+}
+
+.holiday-form input[type='text'] {
+  min-width: 220px;
+}
+
+@media (max-width: 720px) {
+  .holiday-row {
+    flex-wrap: wrap;
+    row-gap: 0.15rem;
+  }
+
+  .holiday-date {
+    flex-basis: 100%;
+    font-size: 0.82rem;
+  }
+}
+
 /* Initiales — édition en place dans le tableau des utilisateurs */
 
 .initials-cell {
@@ -1445,7 +1608,13 @@ button.slot-empty:hover:not(:disabled) {
 
 .print-title {
   font-size: 1.4rem;
-  margin-bottom: 1.25rem;
+  margin-bottom: 0.15rem;
+}
+
+.print-date {
+  font-size: 0.85rem;
+  color: var(--ink-faint);
+  margin: 0 0 1.25rem;
 }
 
 .print-week,
@@ -1555,7 +1724,13 @@ button.slot-empty:hover:not(:disabled) {
 
   .print-title {
     font-size: 16pt;
-    margin-bottom: 12pt;
+    margin-bottom: 2pt;
+  }
+
+  .print-date {
+    font-size: 9pt;
+    color: #444;
+    margin: 0 0 12pt;
   }
 
   .print-week {

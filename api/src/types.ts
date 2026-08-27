@@ -12,6 +12,8 @@ export interface Patient {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  /** Response-only, computed: date (YYYY-MM-DD) of the most recent slot assignment <= today. */
+  lastTreatment: string | null;
 }
 
 export type SlotId = 'R1' | 'R2' | 'DEP';
@@ -67,6 +69,16 @@ export const SLOT_IDS: readonly SlotId[] = ['R1', 'R2', 'DEP'];
 export const SLOT_STATUSES: readonly SlotStatus[] = ['planifie', 'donne', 'absent', 'annule'];
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Today's local date (YYYY-MM-DD) in America/Toronto. */
+export function torontoToday(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Toronto',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
 
 /** Valid YYYY-MM-DD calendar date. */
 export function isValidDate(s: unknown): s is string {

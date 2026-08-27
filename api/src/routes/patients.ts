@@ -14,6 +14,7 @@ import {
   formatFrequency,
   isNonEmptyString,
   isValidFrequency,
+  torontoToday,
 } from '../types';
 
 interface Pii {
@@ -35,11 +36,28 @@ interface PatientItem {
   enc?: string;
 }
 
-async function itemToPatient(item: PatientItem): Promise<Patient> {
-  let pii: Pii | null = null;
-  if (item.enc) {
-    pii = JSON.parse(await decryptString(item.enc)) as Pii;
-  }
+/** Date (YYYY-MM-DD) of the patient's most recent slot assignment with date <= today. */
+async function getLastTreatment(id: string, today: string): Promise<string | null> {
+  const out = await ddb.send(
+    new QueryCommand({
+      TableName: TABLE,
+      IndexName: 'gsi1',
+      KeyConditionExpression: 'gsi1pk = :pk AND gsi1sk <= :sk',
+      ExpressionAttributeValues: { ':pk': `PATSLOT#${id}`, ':sk': `${today}#~` },
+      ScanIndexForward: false,
+      Limit: 1,
+    }),
+  );
+  const slot = (out.Items ?? [])[0] as { date: string } | undefined;
+  return slot?.date ?? null;
+}
+
+async function itemToPatient(item: PatientItem, today = torontoToday()): Promise<Patient> {
+  const [rawPii, lastTreatment] = await Promise.all([
+    item.enc ? decryptString(item.enc) : Promise.resolve(null),
+    getLastTreatment(item.id, today),
+  ]);
+  const pii = rawPii ? (JSON.parse(rawPii) as Pii) : null;
   return {
     id: item.id,
     status: item.status,
@@ -51,6 +69,7 @@ async function itemToPatient(item: PatientItem): Promise<Patient> {
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
     deletedAt: item.deletedAt ?? null,
+    lastTreatment,
   };
 }
 
@@ -81,7 +100,8 @@ patients.get('/', async (c) => {
     lastKey = out.LastEvaluatedKey;
   } while (lastKey);
 
-  const result = await Promise.all(items.map(itemToPatient));
+  const today = torontoToday();
+  const result = await Promise.all(items.map((item) => itemToPatient(item, today)));
   return c.json(result);
 });
 

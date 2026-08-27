@@ -88,6 +88,14 @@ export function formatShortDayMonth(d: Date | string): string {
   return `${shortWeekdayFmt.format(date)} ${dd}/${mm}`;
 }
 
+/** « 31/08 » — jour/mois numérique compact (à partir d'un YYYY-MM-DD ou d'une Date) */
+export function formatDdMm(d: Date | string): string {
+  const date = typeof d === 'string' ? parseIsoDate(d) : d;
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  return `${dd}/${mm}`;
+}
+
 /** « 31 août 2026 » */
 export function formatShortDate(d: Date | string): string {
   return shortDateFmt.format(typeof d === 'string' ? parseIsoDate(d) : d);

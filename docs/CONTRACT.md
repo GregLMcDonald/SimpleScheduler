@@ -37,6 +37,8 @@ interface Patient {
   createdAt: string;             // ISO 8601
   updatedAt: string;
   deletedAt: string | null;      // set on purge
+  lastTreatment: string | null;  // response-only, computed: date (YYYY-MM-DD) of the most recent
+                                 // slot assignment with date <= today, from gsi1 PATSLOT#<id>
 }
 
 type SlotId = 'R1' | 'R2' | 'DEP';
@@ -111,6 +113,7 @@ with appropriate 4xx/5xx. 401 for missing/invalid token.
 | PUT `/api/weeks` | `{weekStart, doctor}` — weekStart must be a Monday; empty doctor clears | `WeekInfo` |
 | PUT `/api/schedule/slot` | `{date, slot, patientId, status?}` — assign (status defaults `planifie`) or update status | `SlotAssignment` |
 | DELETE `/api/schedule/slot` | `{date, slot}` | `{ok: true}` |
+| GET `/api/holidays` | — | `Holiday[]` (all, ascending by date) |
 | PUT `/api/holidays` | `{date, label}` | `Holiday` |
 | DELETE `/api/holidays` | `{date}` | `{ok: true}` |
 | GET `/api/settings` | — | `Settings` |
@@ -163,25 +166,36 @@ API base for the SPA is always relative `/api` (same origin). For local dev, Vit
 ## SPA screens (all French)
 
 - **Connexion** — email/password, Cognito SRP; handles NEW_PASSWORD_REQUIRED challenge
-  (first login after invitation). Idle auto-logout after 30 min of no pointer/keyboard activity.
+  (first login after invitation). NO idle auto-logout — sessions persist until explicit
+  Déconnexion or refresh-token expiry (30 days); the physician controls the connection.
+  Inputs carry proper `name` + `autocomplete` attributes (username / current-password /
+  new-password) inside a real `<form>` so password managers offer to fill.
 - **Horaire** (default) — week-by-week compact grid, Mon–Fri columns headed "DD/MM" (plus short
   weekday), three unlabeled slot rows (no slot-name column). The whole 15-slot grid must fit
   small/mobile viewports. Patient names render "Prénom Nom", small, no file number, no status
   controls (the API status field stays but the UI always writes 'planifie'). Today's column is
   visually highlighted when it's a weekday. Week header row: "Semaine du <date>" left-aligned,
   and the week's doctor right-aligned — an inline-editable text field (PUT /api/weeks).
-  Assignment interaction: tap an empty slot to select it, then tap a patient card in the
-  "Patients actifs" palette below the grid (cards show name + frequency, no file number) →
-  assigned. Cards/assignments can also be dragged: palette→slot assigns, slot→slot moves,
-  and an assigned patient can be removed (tap the assigned cell → "Retirer", and/or drag to a
-  discard zone). Férié days are styled distinctly (muted + label) but scheduling there is NOT
-  blocked. Slots of purged patients show "Supprimé le <date>".
+  Assignment interaction: tap an empty slot to select it, then tap a patient row in the
+  "Patients actifs" palette below the grid → assigned. Rows can also be dragged (long-press
+  pickup on touch): palette→slot assigns, slot→slot moves, and an assigned patient can be
+  removed (tap the assigned cell → "Retirer", and/or drag to a discard zone).
+  Palette layout: SINGLE COLUMN, one row per actif patient: [name in a compact no-wrap button —
+  the drag/tap handle, with the week count badge] then, to its right, the frequency in compact
+  form, then the date of the patient's most recent treatment as DD/MM (from `lastTreatment`;
+  "—" when null). Above the list: a toggle switching the frequency representation between
+  "X:Y" (X fois par Y semaines) and interval-in-days = floor((Y*7)/X) (e.g. 3:1 → 2, 1:2 → 14),
+  plus a small circled "?" button that explains both representations (popover/dialog, French).
+  Férié days are styled distinctly (muted + holiday name shown in that day's header) but
+  scheduling there is NOT blocked, and there are NO holiday set/remove actions on this screen —
+  holidays are managed in Réglages. Slots of purged patients show "Supprimé le <date>".
 - **Patients** — roster table (actif by default, toggle for archived): single "Nom" column with
   full name as "Prénom Nom", plus N° dossier and Fréquence. No note field anywhere (API keeps
   accepting it; UI drops it). Actions must be compact and mobile-friendly (icon buttons or a "⋯"
   overflow menu, not wide labeled buttons): Modifier, Archiver/Réactiver, Historique, and
   (archived only) purge with type-SUPPRIMER confirm.
-- **Impression** — pick start week + number of weeks (1–4); renders a print-optimized layout:
+- **Impression** — pick start week + number of weeks (1–4); the document header shows the
+  print date ("Imprimé le <date longue fr-CA>"); renders a print-optimized layout:
   one grid per week (cells: "Prénom Nom" + file number — print is the ONLY place file numbers
   appear with names), week doctor shown by each week table, férié days marked, then a
   "Patients actifs" block (name, file number, frequency), and the `infoBlock`. `@media print`
@@ -198,4 +212,6 @@ API base for the SPA is always relative `/api` (same origin). For local dev, Vit
   (Créé / Modifié with short detail, actor, time) AND their slot assignments (date only, slot
   irrelevant), from GET /api/patients/:id/audit + /history.
 - **Réglages** — edit infoBlock; user list (email, initials — editable inline via
-  PUT /api/users/initials —, statut, date) + "Inviter" (email).
+  PUT /api/users/initials —, statut, date) + "Inviter" (email); "Jours fériés" section:
+  CRUD list of holidays (date picker + name field, add/edit/delete, sorted ascending,
+  via GET/PUT/DELETE /api/holidays) — the only place holidays are managed.

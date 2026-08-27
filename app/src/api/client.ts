@@ -55,6 +55,7 @@ export interface Api {
     status?: SlotStatus;
   }): Promise<SlotAssignment>;
   clearSlot(body: { date: string; slot: SlotId }): Promise<{ ok: true }>;
+  listHolidays(): Promise<Holiday[]>;
   putHoliday(body: { date: string; label: string }): Promise<Holiday>;
   deleteHoliday(body: { date: string }): Promise<{ ok: true }>;
   getSettings(): Promise<Settings>;
@@ -119,6 +120,7 @@ export function useApi(): Api {
       putWeek: (body) => request('/weeks', { method: 'PUT', body: json(body) }),
       putSlot: (body) => request('/schedule/slot', { method: 'PUT', body: json(body) }),
       clearSlot: (body) => request('/schedule/slot', { method: 'DELETE', body: json(body) }),
+      listHolidays: () => request('/holidays'),
       putHoliday: (body) => request('/holidays', { method: 'PUT', body: json(body) }),
       deleteHoliday: (body) => request('/holidays', { method: 'DELETE', body: json(body) }),
       getSettings: () => request('/settings'),

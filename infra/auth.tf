@@ -50,12 +50,12 @@ resource "aws_cognito_user_pool_client" "spa" {
 
   id_token_validity      = 1
   access_token_validity  = 1
-  refresh_token_validity = 12
+  refresh_token_validity = 30
 
   token_validity_units {
     id_token      = "hours"
     access_token  = "hours"
-    refresh_token = "hours"
+    refresh_token = "days"
   }
 
   prevent_user_existence_errors = "ENABLED"

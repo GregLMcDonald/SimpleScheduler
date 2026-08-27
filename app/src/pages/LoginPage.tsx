@@ -70,6 +70,7 @@ export function LoginPage() {
               <span>Courriel</span>
               <input
                 type="email"
+                name="username"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 autoComplete="username"
@@ -81,6 +82,7 @@ export function LoginPage() {
               <span>Mot de passe</span>
               <input
                 type="password"
+                name="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="current-password"
@@ -101,6 +103,7 @@ export function LoginPage() {
               <span>Nouveau mot de passe</span>
               <input
                 type="password"
+                name="new-password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 autoComplete="new-password"
@@ -113,6 +116,7 @@ export function LoginPage() {
               <span>Confirmer le mot de passe</span>
               <input
                 type="password"
+                name="new-password-confirm"
                 value={newPasswordConfirm}
                 onChange={(e) => setNewPasswordConfirm(e.target.value)}
                 autoComplete="new-password"

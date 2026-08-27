@@ -212,9 +212,11 @@ export function SettingsPage() {
                             u.initials ? 'initials-display' : 'initials-display initials-empty'
                           }
                           title="Cliquer pour modifier les initiales"
+                          aria-label={`Modifier les initiales de ${u.email}`}
                           onClick={() => startEditInitials(u)}
                         >
                           {u.initials || 'Définir…'}
+                          <span className="edit-glyph" aria-hidden="true">✎</span>
                         </button>
                       )}
                     </td>

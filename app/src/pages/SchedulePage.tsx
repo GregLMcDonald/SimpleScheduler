@@ -15,6 +15,13 @@ import type { Holiday, Patient, SlotAssignment, SlotId, WeekInfo } from '../type
 
 const SLOT_IDS: SlotId[] = ['R1', 'R2', 'DEP']; // ordre des rangées : R1, R2, DEP
 
+// Glisser-déposer : réglages tactiles
+const LONG_PRESS_MS = 300; // appui long avant la prise (tactile/stylet)
+const LONG_PRESS_TOLERANCE_PX = 8; // au-delà, c'est un défilement
+const MOUSE_DRAG_THRESHOLD_PX = 6; // seuil de mouvement pour la souris
+const AUTO_SCROLL_MARGIN_PX = 70; // zone près des bords qui déclenche le défilement auto
+const AUTO_SCROLL_MAX_SPEED_PX = 16; // vitesse max (px par image)
+
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Une erreur inattendue est survenue.';
 }
@@ -42,6 +49,7 @@ interface PendingDrag {
   startX: number;
   startY: number;
   pointerId: number;
+  pointerType: string;
 }
 
 export function SchedulePage() {
@@ -67,6 +75,10 @@ export function SchedulePage() {
   const pendingDrag = useRef<PendingDrag | null>(null);
   const suppressClick = useRef(false);
   const [drag, setDrag] = useState<DragState | null>(null);
+  const dragActive = useRef(false); // miroir synchrone de `drag` pour les listeners natifs
+  const longPressTimer = useRef<number | null>(null);
+  const pointerPos = useRef({ x: 0, y: 0 });
+  const autoScrollRaf = useRef<number | null>(null);
 
   // Médecin de la semaine
   const [editingDoctor, setEditingDoctor] = useState(false);
@@ -132,6 +144,14 @@ export function SchedulePage() {
   const slotMap = useMemo(() => {
     const map = new Map<string, SlotAssignment>();
     for (const s of slots) map.set(`${s.date}#${s.slot}`, s);
+    return map;
+  }, [slots]);
+
+  // Nombre de cases occupées par patient dans la semaine affichée (dérivé de `slots`,
+  // donc toujours à jour après les mises à jour optimistes)
+  const assignedCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of slots) map.set(s.patientId, (map.get(s.patientId) ?? 0) + 1);
     return map;
   }, [slots]);
 
@@ -230,7 +250,12 @@ export function SchedulePage() {
     setAssignedMenu((k) => (k === key ? null : key));
   }
 
-  // --- Glisser-déposer (pointer events, avec seuil) ---
+  // --- Glisser-déposer (pointer events) ---
+  // Souris : prise immédiate après un léger mouvement (seuil).
+  // Tactile/stylet : appui long (~300 ms) avant la prise, pour préserver le
+  // défilement natif de la page (touch-action: pan-y sur les éléments glissables).
+  // Une fois le glisser actif, un listener `touchmove` non passif au niveau du
+  // document bloque le défilement natif restant via preventDefault.
 
   function hitTest(x: number, y: number): string | null {
     const el = document.elementFromPoint(x, y);
@@ -240,38 +265,122 @@ export function SchedulePage() {
     return slotEl?.dataset.slotkey ?? null;
   }
 
+  // Bloque le défilement natif pendant un glisser actif (doit être non passif)
+  const blockTouchScroll = useCallback((e: TouchEvent) => {
+    e.preventDefault();
+  }, []);
+
+  // Défilement automatique près des bords de la fenêtre pendant un glisser
+  const autoScrollStep = useCallback(() => {
+    const { x, y } = pointerPos.current;
+    const vh = window.innerHeight;
+    let delta = 0;
+    if (y < AUTO_SCROLL_MARGIN_PX) {
+      delta = -Math.ceil(((AUTO_SCROLL_MARGIN_PX - y) / AUTO_SCROLL_MARGIN_PX) * AUTO_SCROLL_MAX_SPEED_PX);
+    } else if (y > vh - AUTO_SCROLL_MARGIN_PX) {
+      delta = Math.ceil(((y - (vh - AUTO_SCROLL_MARGIN_PX)) / AUTO_SCROLL_MARGIN_PX) * AUTO_SCROLL_MAX_SPEED_PX);
+    }
+    if (delta !== 0) {
+      window.scrollBy(0, delta);
+      // le contenu bouge sous le pointeur : recalculer la cible survolée
+      setDrag((d) => (d ? { ...d, over: hitTest(x, y) } : d));
+    }
+    autoScrollRaf.current = requestAnimationFrame(autoScrollStep);
+  }, []);
+
+  const clearLongPress = useCallback(() => {
+    if (longPressTimer.current !== null) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+  }, []);
+
+  const startDrag = useCallback(
+    (p: PendingDrag, x: number, y: number) => {
+      dragActive.current = true;
+      suppressClick.current = true;
+      setDrag({ source: p.source, label: p.label, x, y, over: hitTest(x, y) });
+      document.addEventListener('touchmove', blockTouchScroll, { passive: false });
+      if (autoScrollRaf.current === null) {
+        autoScrollRaf.current = requestAnimationFrame(autoScrollStep);
+      }
+    },
+    [autoScrollStep, blockTouchScroll],
+  );
+
+  const endDragSideEffects = useCallback(() => {
+    dragActive.current = false;
+    document.removeEventListener('touchmove', blockTouchScroll);
+    if (autoScrollRaf.current !== null) {
+      cancelAnimationFrame(autoScrollRaf.current);
+      autoScrollRaf.current = null;
+    }
+  }, [blockTouchScroll]);
+
+  // Nettoyage au démontage
+  useEffect(
+    () => () => {
+      clearLongPress();
+      endDragSideEffects();
+    },
+    [clearLongPress, endDragSideEffects],
+  );
+
   function onDragPointerDown(e: React.PointerEvent, source: DragSource, label: string) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    pendingDrag.current = {
+    clearLongPress();
+    pointerPos.current = { x: e.clientX, y: e.clientY };
+    const pending: PendingDrag = {
       source,
       label,
       startX: e.clientX,
       startY: e.clientY,
       pointerId: e.pointerId,
+      pointerType: e.pointerType,
     };
+    pendingDrag.current = pending;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    if (e.pointerType !== 'mouse') {
+      // Tactile : la prise n'a lieu qu'après un appui long immobile
+      longPressTimer.current = window.setTimeout(() => {
+        longPressTimer.current = null;
+        const p = pendingDrag.current;
+        if (!p || p.pointerId !== pending.pointerId || dragActive.current) return;
+        navigator.vibrate?.(10);
+        startDrag(p, pointerPos.current.x, pointerPos.current.y);
+      }, LONG_PRESS_MS);
+    }
   }
 
   function onDragPointerMove(e: React.PointerEvent) {
     const p = pendingDrag.current;
     if (!p || p.pointerId !== e.pointerId) return;
-    if (!drag && Math.hypot(e.clientX - p.startX, e.clientY - p.startY) < 6) return;
-    if (!drag) suppressClick.current = true;
-    setDrag({
-      source: p.source,
-      label: p.label,
-      x: e.clientX,
-      y: e.clientY,
-      over: hitTest(e.clientX, e.clientY),
-    });
+    pointerPos.current = { x: e.clientX, y: e.clientY };
+    if (!dragActive.current) {
+      const dist = Math.hypot(e.clientX - p.startX, e.clientY - p.startY);
+      if (p.pointerType === 'mouse') {
+        if (dist >= MOUSE_DRAG_THRESHOLD_PX) startDrag(p, e.clientX, e.clientY);
+      } else if (dist > LONG_PRESS_TOLERANCE_PX) {
+        // Le doigt bouge avant l'appui long : c'est un défilement, on laisse
+        // le navigateur s'en charger (touch-action: pan-y)
+        clearLongPress();
+        pendingDrag.current = null;
+      }
+      return;
+    }
+    setDrag((d) =>
+      d ? { ...d, x: e.clientX, y: e.clientY, over: hitTest(e.clientX, e.clientY) } : d,
+    );
   }
 
   function onDragPointerUp(e: React.PointerEvent) {
     const p = pendingDrag.current;
     if (!p || p.pointerId !== e.pointerId) return;
     pendingDrag.current = null;
-    if (!drag) return; // simple tap : laisser le clic faire son travail
-    const target = drag.over;
+    clearLongPress();
+    if (!dragActive.current) return; // simple tap : laisser le clic faire son travail
+    endDragSideEffects();
+    const target = drag ? drag.over : hitTest(e.clientX, e.clientY);
     setDrag(null);
     window.setTimeout(() => {
       suppressClick.current = false;
@@ -281,6 +390,8 @@ export function SchedulePage() {
 
   function onDragPointerCancel() {
     pendingDrag.current = null;
+    clearLongPress();
+    endDragSideEffects();
     setDrag(null);
     suppressClick.current = false;
   }
@@ -552,6 +663,7 @@ export function SchedulePage() {
                               onPointerMove={onDragPointerMove}
                               onPointerUp={onDragPointerUp}
                               onPointerCancel={onDragPointerCancel}
+                              onContextMenu={(e) => e.preventDefault()}
                             >
                               <span className="slot-name">{name}</span>
                             </div>
@@ -585,6 +697,7 @@ export function SchedulePage() {
                 {actifPatients.map((p) => {
                   const isDragSource =
                     drag?.source.kind === 'palette' && drag.source.patientId === p.id;
+                  const count = assignedCounts.get(p.id) ?? 0;
                   return (
                     <button
                       key={p.id}
@@ -601,17 +714,30 @@ export function SchedulePage() {
                       onPointerMove={onDragPointerMove}
                       onPointerUp={onDragPointerUp}
                       onPointerCancel={onDragPointerCancel}
+                      onContextMenu={(e) => e.preventDefault()}
                     >
                       <span className="palette-name">{patientFullName(p)}</span>
                       <span className="palette-freq">{formatFrequency(p.frequency)}</span>
+                      {count > 0 && (
+                        <span
+                          className="palette-count"
+                          title={
+                            count > 1
+                              ? `${count} cases attribuées cette semaine`
+                              : '1 case attribuée cette semaine'
+                          }
+                        >
+                          {count}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
               </div>
             )}
             <p className="palette-hint">
-              Touchez une case vide puis un patient (ou l’inverse), ou glissez une carte vers une
-              case. Touchez une case attribuée pour la retirer.
+              Touchez une case vide puis un patient (ou l’inverse), ou maintenez une carte puis
+              glissez-la vers une case. Touchez une case attribuée pour la retirer.
             </p>
           </section>
         </>

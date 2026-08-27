@@ -2,6 +2,73 @@
 
 Last updated: 2026-08-27.
 
+## Patient PII: leak protections and Law 25 posture
+
+The only personal information in the system: patient first/last name, hospital file number,
+treatment frequency, and schedule/attendance history. Everything below exists to keep those
+from leaking, and maps onto Québec's Law 25 principles where noted.
+
+### Minimize what exists (necessity principle)
+
+- **No clinical data, by design**: no diagnosis, no birthdate, no contact info. The free-text
+  note field was removed from the UI. A dataset that never contained sensitive detail
+  cannot leak it.
+- **Identifiers are opaque**: patient IDs are random UUIDs; audit entries reference patients
+  by UUID only. The subdomain name is deliberately bland (no treatment type in URLs that end
+  up printed, faxed, or in browser history).
+
+### Encrypt beyond the defaults
+
+- **Application-level KMS encryption**: names + file number are encrypted into a single blob
+  (`enc`) BEFORE reaching DynamoDB; PII-bearing audit details likewise (`encDetail`). A raw
+  table dump or leaked table read shows ciphertext, not names. Every decrypt is a KMS call
+  logged in CloudTrail; the key is a customer-managed CMK with rotation enabled.
+- **Storage encryption underneath**: the table itself uses SSE with the same CMK; PITR
+  backups inherit it. The Terraform state bucket is versioned + KMS-encrypted.
+- The Lambda's in-memory decrypt cache lives only inside a running container and is keyed by
+  ciphertext; nothing decrypted is ever persisted.
+
+### Keep PII out of the exhaust (where leaks actually happen)
+
+- **Never in URLs or query strings** — mutations carry PII in request bodies only, so nothing
+  lands in access logs, browser history, or proxies.
+- **Never in application logs** — the API logs method, path, status, actor, duration only;
+  error responses echo no patient fields; CloudWatch retention is 30 days.
+- **Never in audit summaries** — summaries are PII-free by construction ("Patient modifié");
+  the human-readable diff lives only in the KMS-encrypted detail.
+- **Never in email** — Cognito invitations contain only a temp password; alarms carry metrics.
+- **Not in the browser** — localStorage holds display preferences only, never patient data.
+
+### Control who sees it (and prove who saw what)
+
+- Invitation-only Cognito accounts, HTTPS enforced end to end, every API call JWT-verified,
+  direct API URL locked to CloudFront. Single small user group known by name.
+- **Full audit trail** (accountability): every mutation records who/what/when. Actor identity
+  is kept on every entry and displayed in the app (Historique).
+
+### Right to erasure (Law 25 droit à l'effacement)
+
+- **Irreversible purge**: name, file number, and note removed; every PII-bearing audit detail
+  for that patient swept; a final PII-free audit entry records the act, its author, and the
+  date. Schedule history survives only as anonymized slot occupancy ("Supprimé le <date>").
+  Type-to-confirm in the UI. This is the mechanism an erasure request would use.
+
+### Data residency
+
+- Everything lives in **ca-central-1 (Montréal)** — inside Québec, which sidesteps Law 25's
+  extra requirements for communicating personal information outside the province. The one
+  exception by design: the printed schedule handed to the surgical team is paper and leaves
+  the system's control — as the current fax workflow already does.
+
+### Honest gaps (not covered by the tool)
+
+- No formal Law 25 program artifacts: no privacy impact assessment, no designated privacy
+  officer, no incident register — those belong to the organization, not the app. The working
+  posture is "best practices + ask forgiveness"; a hospital blessing would close this.
+- Paper copies (printouts/faxes) are outside any technical control, as today.
+- A future email/fax sending feature (docs/SENDING.md) would add a third-party processor —
+  to be assessed before adoption.
+
 ## Already in place (verified)
 
 - **HTTPS everywhere, enforced**: CloudFront `redirect-to-https` on the default behavior

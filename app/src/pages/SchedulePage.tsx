@@ -456,6 +456,16 @@ export function SchedulePage() {
 
   const formatPaletteFrequency = freqMode === 'interval' ? formatFrequencyInterval : formatFrequencyRatio;
 
+  // Last treatment follows the toggle: date (DD/MM) in ratio mode,
+  // days elapsed since ("il y a N j") in interval mode — comparable to the interval.
+  function formatLastTreatment(iso: string | null): string {
+    if (!iso) return '—';
+    if (freqMode === 'ratio') return formatDdMm(iso);
+    const days = Math.floor((Date.now() - new Date(`${iso}T12:00:00`).getTime()) / 86_400_000);
+    if (days <= 0) return 'auj.';
+    return `il y a ${days} j`;
+  }
+
   // --- Doctor of the week ---
 
   function startDoctorEdit() {
@@ -757,8 +767,15 @@ export function SchedulePage() {
                         )}
                       </button>
                       <span className="palette-freq">{formatPaletteFrequency(p.frequency)}</span>
-                      <span className="palette-last" title="Date du dernier traitement">
-                        {p.lastTreatment ? formatDdMm(p.lastTreatment) : '—'}
+                      <span
+                        className="palette-last"
+                        title={
+                          p.lastTreatment
+                            ? `Dernier traitement : ${formatDdMm(p.lastTreatment)}`
+                            : 'Aucun traitement passé'
+                        }
+                      >
+                        {formatLastTreatment(p.lastTreatment)}
                       </span>
                     </div>
                   );

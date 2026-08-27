@@ -622,13 +622,13 @@ export function SchedulePage() {
         <div className="week-nav">
           <button
             type="button"
-            className="btn btn-secondary"
+            className="btn btn-secondary btn-round"
             aria-label="Semaine précédente"
             onClick={() =>
               setMonday((m) => mondayOf(new Date(m.getFullYear(), m.getMonth(), m.getDate() - 7)))
             }
           >
-            ‹ Préc.
+            ‹
           </button>
           <button
             type="button"
@@ -639,13 +639,13 @@ export function SchedulePage() {
           </button>
           <button
             type="button"
-            className="btn btn-secondary"
+            className="btn btn-secondary btn-round"
             aria-label="Semaine suivante"
             onClick={() =>
               setMonday((m) => mondayOf(new Date(m.getFullYear(), m.getMonth(), m.getDate() + 7)))
             }
           >
-            Suiv. ›
+            ›
           </button>
         </div>
       </div>

@@ -574,6 +574,21 @@ h3 {
 .week-nav {
   display: flex;
   gap: 0.5rem;
+  align-items: center;
+}
+
+/* Round arrow buttons — 44px keeps the touch-target floor */
+.btn-round {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 1.35rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .week-label {
@@ -1923,6 +1938,11 @@ button.slot-empty:hover:not(:disabled) {
   .week-nav .btn {
     padding: 0.45rem 0.7rem;
     font-size: 0.88rem;
+  }
+
+  .week-nav .btn-round {
+    padding: 0;
+    font-size: 1.35rem;
   }
 
   .schedule-table thead th {

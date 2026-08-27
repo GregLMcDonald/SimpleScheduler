@@ -14,8 +14,10 @@ import {
 import {
   formatFrequencyInterval,
   formatFrequencyRatio,
+  patientDisplayName,
   patientFullName,
-  sortPatientsByName,
+  sortPatients,
+  type PatientSort,
 } from '../lib/patients';
 import type { Holiday, Patient, SlotAssignment, SlotId, WeekInfo } from '../types';
 
@@ -57,6 +59,25 @@ function saveFreqMode(mode: FreqMode) {
   }
 }
 
+const PALETTE_SORT_KEY = 'horaire.paletteSort';
+
+function loadPaletteSort(): PatientSort {
+  try {
+    const v = localStorage.getItem(PALETTE_SORT_KEY);
+    return v === 'prenom' || v === 'freq' ? v : 'nom';
+  } catch {
+    return 'nom';
+  }
+}
+
+function savePaletteSort(mode: PatientSort) {
+  try {
+    localStorage.setItem(PALETTE_SORT_KEY, mode);
+  } catch {
+    // local storage unavailable — preference not persisted
+  }
+}
+
 type DragSource =
   | { kind: 'palette'; patientId: string }
   | { kind: 'slot'; key: string; assignment: SlotAssignment };
@@ -90,9 +111,15 @@ export function SchedulePage() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // Palette: frequency representation + help
+  // Palette: frequency representation + sort order + help
   const [freqMode, setFreqMode] = useState<FreqMode>(loadFreqMode);
+  const [paletteSort, setPaletteSort] = useState<PatientSort>(loadPaletteSort);
   const [freqHelpOpen, setFreqHelpOpen] = useState(false);
+
+  function changePaletteSort(mode: PatientSort) {
+    setPaletteSort(mode);
+    savePaletteSort(mode);
+  }
 
   // Archive from the palette: confirmation target + in-flight flag
   const [archiveFor, setArchiveFor] = useState<Patient | null>(null);
@@ -212,8 +239,8 @@ export function SchedulePage() {
   }, [patients]);
 
   const actifPatients = useMemo(
-    () => sortPatientsByName(patients.filter((p) => p.status === 'actif')),
-    [patients],
+    () => sortPatients(patients.filter((p) => p.status === 'actif'), paletteSort),
+    [patients, paletteSort],
   );
 
   const slotMap = useMemo(() => {
@@ -807,7 +834,25 @@ export function SchedulePage() {
 
           <section className="palette" aria-label="Patients actifs">
             <div className="palette-head">
-              <h2>Patients actifs</h2>
+              <div className="seg-control" role="group" aria-label="Tri des patients">
+                {(
+                  [
+                    ['nom', 'Nom'],
+                    ['prenom', 'Prénom'],
+                    ['freq', 'Fréq.'],
+                  ] as const
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`seg-option${paletteSort === mode ? ' seg-active' : ''}`}
+                    aria-pressed={paletteSort === mode}
+                    onClick={() => changePaletteSort(mode)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <div className="palette-tools">
                 <div className="seg-control" role="group" aria-label="Représentation de la fréquence">
                   <button
@@ -898,7 +943,7 @@ export function SchedulePage() {
                         onPointerCancel={onDragPointerCancel}
                         onContextMenu={(e) => e.preventDefault()}
                       >
-                        <span className="palette-name">{patientFullName(p)}</span>
+                        <span className="palette-name">{patientDisplayName(p, paletteSort)}</span>
                         {count > 0 && (
                           <span
                             className="palette-count"

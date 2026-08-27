@@ -31,11 +31,54 @@ export function patientFullName(p: Patient): string {
   return `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim();
 }
 
+// French collation: accents sort with their base letter (É with E), case-insensitive.
+const collator = new Intl.Collator('fr-CA', { sensitivity: 'base' });
+
 export function sortPatientsByName(patients: Patient[]): Patient[] {
   return [...patients].sort((a, b) =>
-    `${a.lastName ?? ''} ${a.firstName ?? ''}`.localeCompare(
+    collator.compare(
+      `${a.lastName ?? ''} ${a.firstName ?? ''}`,
       `${b.lastName ?? ''} ${b.firstName ?? ''}`,
-      'fr',
     ),
   );
+}
+
+/** Palette sort modes: family name, first name, or most-frequent-first. */
+export type PatientSort = 'nom' | 'prenom' | 'freq';
+
+/** Treatments per week, for frequency ordering (3:1 → 3, 1:2 → 0.5). */
+export function treatmentsPerWeek(f: Frequency): number {
+  return f.times / f.perWeeks;
+}
+
+/** Display name per sort mode: 'nom' → "Tremblay, Marie"; others → "Marie Tremblay". */
+export function patientDisplayName(p: Patient, mode: PatientSort): string {
+  if (p.status === 'supprime' || (!p.firstName && !p.lastName)) {
+    return 'Patient supprimé';
+  }
+  if (mode === 'nom') {
+    return [p.lastName, p.firstName].filter(Boolean).join(', ');
+  }
+  return `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim();
+}
+
+export function sortPatients(patients: Patient[], mode: PatientSort): Patient[] {
+  const byFirstLast = (a: Patient, b: Patient) =>
+    collator.compare(
+      `${a.firstName ?? ''} ${a.lastName ?? ''}`,
+      `${b.firstName ?? ''} ${b.lastName ?? ''}`,
+    );
+  return [...patients].sort((a, b) => {
+    if (mode === 'nom') {
+      return collator.compare(
+        `${a.lastName ?? ''} ${a.firstName ?? ''}`,
+        `${b.lastName ?? ''} ${b.firstName ?? ''}`,
+      );
+    }
+    if (mode === 'freq') {
+      const diff = treatmentsPerWeek(b.frequency) - treatmentsPerWeek(a.frequency);
+      if (diff !== 0) return diff;
+    }
+    return byFirstLast(a, b);
+  });
 }

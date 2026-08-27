@@ -3,7 +3,7 @@ import { useApi } from '../api/client';
 import { Modal } from '../components/Modal';
 import { ErrorBox, Loading } from '../components/Feedback';
 import { formatDateTime, formatLongDate } from '../lib/dates';
-import { formatFrequency, patientFullName, sortPatientsByName } from '../lib/patients';
+import { formatFrequencyRatio, patientFullName, sortPatientsByName } from '../lib/patients';
 import { actorLabel, initialsByEmail } from '../lib/users';
 import type { AppUser, AuditEntry, Patient, SlotAssignment } from '../types';
 
@@ -200,8 +200,21 @@ export function PatientsPage() {
 
   return (
     <div>
-      <div className="page-header">
-        <h1>Patients</h1>
+      {/* Title row with the add button; the archived toggle sits on its own line */}
+      <div className="patients-header">
+        <div className="patients-header-top">
+          <h1>Patients</h1>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setFormError(null);
+              setForm({ ...EMPTY_FORM });
+            }}
+          >
+            + Ajouter un patient
+          </button>
+        </div>
         <label className="toggle">
           <input
             type="checkbox"
@@ -210,16 +223,6 @@ export function PatientsPage() {
           />
           Afficher les archivés
         </label>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => {
-            setFormError(null);
-            setForm({ ...EMPTY_FORM });
-          }}
-        >
-          + Ajouter un patient
-        </button>
       </div>
 
       {actionError && <ErrorBox message={actionError} />}
@@ -240,8 +243,8 @@ export function PatientsPage() {
             <thead>
               <tr>
                 <th>Nom</th>
-                <th>N° dossier</th>
-                <th>Fréquence</th>
+                <th>Dossier</th>
+                <th>Fréq.</th>
                 <th className="actions-col">
                   <span className="visually-hidden">Actions</span>
                 </th>
@@ -257,7 +260,7 @@ export function PatientsPage() {
                     )}
                   </td>
                   <td>{p.fileNumber}</td>
-                  <td>{formatFrequency(p.frequency)}</td>
+                  <td>{formatFrequencyRatio(p.frequency)}</td>
                   <td className="actions-cell">
                     <div className="row-menu-anchor">
                       <button

@@ -93,6 +93,10 @@ export function SchedulePage() {
   const [freqMode, setFreqMode] = useState<FreqMode>(loadFreqMode);
   const [freqHelpOpen, setFreqHelpOpen] = useState(false);
 
+  // Archive from the palette: confirmation target + in-flight flag
+  const [archiveFor, setArchiveFor] = useState<Patient | null>(null);
+  const [archiving, setArchiving] = useState(false);
+
   // Touch selection (empty slot OR patient card), "Retirer" menu on an assigned slot
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
   const [selectedPatient, setSelectedPatient] = useState<string | null>(null);
@@ -179,6 +183,17 @@ export function SchedulePage() {
   const assignedCounts = useMemo(() => {
     const map = new Map<string, number>();
     for (const s of slots) map.set(s.patientId, (map.get(s.patientId) ?? 0) + 1);
+    return map;
+  }, [slots]);
+
+  // Same-day duplicates: count of slots per date#patientId in the displayed week
+  // (derived from `slots`, so always current after optimistic updates)
+  const sameDayCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of slots) {
+      const k = `${s.date}#${s.patientId}`;
+      map.set(k, (map.get(k) ?? 0) + 1);
+    }
     return map;
   }, [slots]);
 
@@ -457,14 +472,31 @@ export function SchedulePage() {
   const formatPaletteFrequency = freqMode === 'interval' ? formatFrequencyInterval : formatFrequencyRatio;
 
   // Both treatment-date columns follow the toggle: dates (DD/MM) in ratio mode,
-  // relative days in interval mode ("il y a N j" / "dans N j") — comparable to the
-  // interval, and no reliance on hover (which doesn't exist on touch devices).
+  // signed relative days in interval mode ("-3" = 3 days ago, "0" = today,
+  // "+2" = in 2 days) — comparable to the interval, and compact enough for
+  // narrow columns on small screens.
   function formatTreatmentDate(iso: string | null): string {
     if (!iso) return '—';
     if (freqMode === 'ratio') return formatDdMm(iso);
     const days = Math.round((new Date(`${iso}T12:00:00`).getTime() - Date.now()) / 86_400_000);
-    if (days === 0) return 'auj.';
-    return days < 0 ? `il y a ${-days} j` : `dans ${days} j`;
+    return days > 0 ? `+${days}` : String(days);
+  }
+
+  // --- Archive from the palette ---
+
+  async function confirmArchive() {
+    if (!archiveFor) return;
+    setArchiving(true);
+    setActionError(null);
+    try {
+      await api.archivePatient(archiveFor.id);
+      setArchiveFor(null);
+      await load();
+    } catch (err) {
+      setActionError(errMessage(err));
+    } finally {
+      setArchiving(false);
+    }
   }
 
   // --- Doctor of the week ---
@@ -591,8 +623,8 @@ export function SchedulePage() {
                         <div className="day-header">
                           <span className="day-name">{formatShortDayMonth(day)}</span>
                           {holiday && (
-                            <span className="holiday-badge" title={`Férié — ${holiday.label}`}>
-                              Férié — {holiday.label}
+                            <span className="holiday-badge" title={holiday.label}>
+                              {holiday.label}
                             </span>
                           )}
                         </div>
@@ -609,9 +641,15 @@ export function SchedulePage() {
                       const key = `${iso}#${slotId}`;
                       const assignment = slotMap.get(key);
                       const holiday = holidayMap.get(iso);
+                      // Same patient in more than one slot that day → discreet warning
+                      const dupCount = assignment
+                        ? (sameDayCounts.get(`${iso}#${assignment.patientId}`) ?? 0)
+                        : 0;
+                      const isDup = dupCount > 1;
                       const tdClasses = [
                         holiday ? 'cell-holiday' : '',
                         iso === todayIso ? 'col-today' : '',
+                        isDup ? 'cell-dup' : '',
                         drag?.over === key ? 'cell-dropover' : '',
                       ]
                         .filter(Boolean)
@@ -669,6 +707,18 @@ export function SchedulePage() {
                             >
                               <span className="slot-name">{name}</span>
                             </div>
+                            {isDup && (
+                              <span className="dup-badge" aria-hidden="true">
+                                ⚠
+                              </span>
+                            )}
+                            {isDup && assignedMenu === key && (
+                              <div className="dup-note" role="note">
+                                {dupCount === 2
+                                  ? `Déjà attribué le ${day.toLocaleDateString('fr-CA', { weekday: 'long' })}`
+                                  : `Attribué ${dupCount} fois ce jour`}
+                              </div>
+                            )}
                             {assignedMenu === key && (
                               <div className="slot-menu" role="menu">
                                 <button
@@ -726,11 +776,12 @@ export function SchedulePage() {
               <p className="empty-state">Aucun patient actif au registre.</p>
             ) : (
               <div className="palette-list">
-                <div className="palette-row palette-list-head" aria-hidden="true">
-                  <span />
-                  <span className="palette-col-label">Fréq.</span>
-                  <span className="palette-col-label">Dernier tx</span>
-                  <span className="palette-col-label">Prochain tx</span>
+                {/* Two-row header: "TX" group label above "Dern." / "Proch." */}
+                <div className="palette-list-head" aria-hidden="true">
+                  <span className="palette-col-label palette-col-freq">Fréq.</span>
+                  <span className="palette-col-label palette-col-tx-group">Tx</span>
+                  <span className="palette-col-label palette-col-dern">Dern.</span>
+                  <span className="palette-col-label palette-col-proch">Proch.</span>
                 </div>
                 {actifPatients.map((p) => {
                   const isDragSource =
@@ -738,6 +789,34 @@ export function SchedulePage() {
                   const count = assignedCounts.get(p.id) ?? 0;
                   return (
                     <div key={p.id} className="palette-row">
+                      <button
+                        type="button"
+                        className="palette-archive-btn"
+                        aria-label={`Archiver ${patientFullName(p)}`}
+                        title="Archiver"
+                        // Never feed the row's drag/tap-assign machinery
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setArchiveFor(p);
+                        }}
+                      >
+                        <svg
+                          aria-hidden="true"
+                          width="14"
+                          height="14"
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <rect x="1.5" y="2.5" width="13" height="3.5" rx="0.8" />
+                          <path d="M3 6v6.5A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V6" />
+                          <path d="M6.2 9h3.6" />
+                        </svg>
+                      </button>
                       <button
                         type="button"
                         className={`palette-card${selectedPatient === p.id ? ' palette-selected' : ''}${isDragSource ? ' slot-dragging' : ''}`}
@@ -807,10 +886,44 @@ export function SchedulePage() {
             <strong>Intervalle (jours)</strong> — nombre de jours entiers entre deux traitements,
             soit floor(7 · Y / X).
           </p>
-          <p className="section-hint">Exemple : 3:1 → 2 j ; 1:2 → 14 j.</p>
+          <p>
+            En mode intervalle, les colonnes <strong>Dern.</strong> et <strong>Proch.</strong>{' '}
+            affichent un nombre de jours signé : -3 = il y a 3 jours, 0 = aujourd’hui,
+            +2 = dans 2 jours.
+          </p>
+          <p className="section-hint">Exemple : 3:1 → 2 ; 1:2 → 14.</p>
           <div className="modal-actions">
             <button type="button" className="btn btn-primary" onClick={() => setFreqHelpOpen(false)}>
               Fermer
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {archiveFor && (
+        <Modal title="Archiver le patient" onClose={() => setArchiveFor(null)}>
+          <p>
+            Archiver <strong>{patientFullName(archiveFor)}</strong> ?
+          </p>
+          <p>
+            Le patient quittera la liste des patients actifs. Il pourra être réactivé à tout
+            moment depuis la page Patients.
+          </p>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setArchiveFor(null)}
+            >
+              Annuler
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={archiving}
+              onClick={() => void confirmArchive()}
+            >
+              {archiving ? 'Archivage…' : 'Archiver'}
             </button>
           </div>
         </Modal>

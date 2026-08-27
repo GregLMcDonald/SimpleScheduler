@@ -152,7 +152,7 @@ export function PrintPage() {
                           <th key={iso}>
                             {formatDayMonth(day)}
                             {holiday && (
-                              <span className="print-holiday">FÉRIÉ — {holiday.label}</span>
+                              <span className="print-holiday">{holiday.label}</span>
                             )}
                           </th>
                         );

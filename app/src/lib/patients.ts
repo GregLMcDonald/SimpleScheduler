@@ -18,9 +18,9 @@ export function frequencyIntervalDays(f: Frequency): number {
   return Math.floor((f.perWeeks * 7) / f.times);
 }
 
-/** "2 j" — interval in days (compact form). */
+/** "2" — interval in days (bare number, compact form). */
 export function formatFrequencyInterval(f: Frequency): string {
-  return `${frequencyIntervalDays(f)} j`;
+  return String(frequencyIntervalDays(f));
 }
 
 /** "Marie Tremblay" — first name then last name; safe for a purged patient. */

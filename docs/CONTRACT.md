@@ -96,7 +96,7 @@ interface AppUser { email: string; status: string; createdAt: string; initials: 
 
 ## API endpoints
 
-All under `/api`, all require valid Bearer token, all JSON. Errors: `{ "error": "<message français>" }`
+All under `/api`, all require valid Bearer token, all JSON. Errors: `{ "error": "<French message>" }`
 with appropriate 4xx/5xx. 401 for missing/invalid token.
 
 | Method & path | Body | Returns |

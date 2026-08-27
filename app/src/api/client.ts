@@ -67,7 +67,7 @@ export interface Api {
   putUserInitials(body: { email: string; initials: string }): Promise<AppUser>;
 }
 
-/** Client API — attache le jeton d'identité; déconnecte sur 401. */
+/** API client — attaches the identity token; signs out on 401. */
 export function useApi(): Api {
   const { getIdToken, signOut } = useAuth();
 
@@ -97,7 +97,7 @@ export function useApi(): Api {
           const body = (await res.json()) as { error?: string };
           if (body?.error) message = body.error;
         } catch {
-          // corps non JSON — message générique
+          // non-JSON body — keep the generic message
         }
         throw new ApiError(res.status, message);
       }

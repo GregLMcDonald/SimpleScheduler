@@ -1,4 +1,4 @@
-/* ===== Horaire ECT — feuille de style ===== */
+/* ===== Horaire ECT — stylesheet ===== */
 
 :root {
   --ink: #1f2933;
@@ -58,7 +58,7 @@ h3 {
   white-space: nowrap;
 }
 
-/* ===== Boutons ===== */
+/* ===== Buttons ===== */
 
 .btn {
   font: inherit;
@@ -154,7 +154,7 @@ h3 {
   color: var(--ink);
 }
 
-/* ===== Champs de formulaire ===== */
+/* ===== Form fields ===== */
 
 .field {
   display: block;
@@ -253,7 +253,7 @@ h3 {
   cursor: pointer;
 }
 
-/* ===== États (chargement, erreurs) ===== */
+/* ===== States (loading, errors) ===== */
 
 .feedback {
   display: flex;
@@ -315,7 +315,7 @@ h3 {
   text-align: center;
 }
 
-/* ===== Connexion ===== */
+/* ===== Login ===== */
 
 .login-screen {
   min-height: 100vh;
@@ -356,7 +356,7 @@ h3 {
   padding: 0.75rem 1rem;
 }
 
-/* ===== Barre de navigation ===== */
+/* ===== Navigation bar ===== */
 
 .topnav {
   background: var(--card);
@@ -373,7 +373,7 @@ h3 {
   display: flex;
   align-items: center;
   gap: 1.5rem;
-  flex-wrap: nowrap; /* une seule rangée — le mobile passe au menu hamburger */
+  flex-wrap: nowrap; /* single row — mobile switches to the hamburger menu */
 }
 
 .brand {
@@ -427,7 +427,7 @@ h3 {
   white-space: nowrap;
 }
 
-/* Bouton hamburger — visible seulement sur petits écrans */
+/* Hamburger button — visible only on small screens */
 
 .nav-burger {
   display: none;
@@ -454,7 +454,7 @@ h3 {
   line-height: 1;
 }
 
-/* Menu déroulant mobile */
+/* Mobile dropdown menu */
 
 .nav-sheet {
   display: none;
@@ -510,7 +510,7 @@ h3 {
   white-space: nowrap;
 }
 
-/* Largeurs intermédiaires : masquer le courriel avant que la barre ne déborde */
+/* Intermediate widths: hide the email before the bar overflows */
 @media (max-width: 1080px) {
   .nav-email {
     display: none;
@@ -528,7 +528,7 @@ h3 {
   }
 }
 
-/* ===== Mise en page ===== */
+/* ===== Layout ===== */
 
 .page {
   max-width: 1280px;
@@ -561,7 +561,7 @@ h3 {
   white-space: nowrap;
 }
 
-/* ===== Barre de semaine (libellé + médecin) ===== */
+/* ===== Week bar (label + doctor) ===== */
 
 .week-bar {
   display: flex;
@@ -618,7 +618,7 @@ h3 {
   outline-offset: 1px;
 }
 
-/* ===== Grille de l'horaire ===== */
+/* ===== Schedule grid ===== */
 
 .schedule-wrap {
   background: var(--card);
@@ -740,7 +740,7 @@ button.slot-empty:hover:not(:disabled) {
   border-left: 3px solid var(--accent);
   background: var(--card);
   cursor: grab;
-  /* pan-y : le défilement vertical natif reste possible; la prise se fait par appui long */
+  /* pan-y: native vertical scrolling stays possible; pickup happens via long press */
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
@@ -767,7 +767,7 @@ button.slot-empty:hover:not(:disabled) {
   word-break: break-word;
 }
 
-/* Menu « Retirer » sur case attribuée */
+/* "Retirer" menu on an assigned slot */
 
 .slot-anchor {
   position: relative;
@@ -802,7 +802,7 @@ button.slot-empty:hover:not(:disabled) {
   background: var(--danger-soft);
 }
 
-/* ===== Palette « Patients actifs » ===== */
+/* ===== "Patients actifs" palette ===== */
 
 .palette {
   margin-top: 1.5rem;
@@ -813,7 +813,7 @@ button.slot-empty:hover:not(:disabled) {
   margin: 0;
 }
 
-/* Entête de la palette : titre + bascule X:Y / Jours + aide */
+/* Palette header: title + X:Y / Days toggle + help */
 
 .palette-head {
   display: flex;
@@ -884,7 +884,7 @@ button.slot-empty:hover:not(:disabled) {
   background: var(--accent-soft);
 }
 
-/* Liste de la palette : une colonne, une rangée par patient */
+/* Palette list: one column, one row per patient */
 
 .palette-list {
   display: flex;
@@ -924,7 +924,7 @@ button.slot-empty:hover:not(:disabled) {
   font: inherit;
   text-align: left;
   cursor: grab;
-  /* pan-y : le défilement vertical natif reste possible; la prise se fait par appui long */
+  /* pan-y: native vertical scrolling stays possible; pickup happens via long press */
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
@@ -932,7 +932,7 @@ button.slot-empty:hover:not(:disabled) {
   min-height: 44px;
 }
 
-/* Pastille du nombre de cases attribuées dans la semaine affichée */
+/* Badge with the number of slots assigned in the displayed week */
 .palette-count {
   position: absolute;
   top: -6px;
@@ -978,7 +978,7 @@ button.slot-empty:hover:not(:disabled) {
   white-space: nowrap;
 }
 
-/* Colonne « Dernier tx » — date du dernier traitement, en retrait discret */
+/* "Dernier tx" column — date of the last treatment, discreetly inset */
 .palette-last {
   font-size: 0.82rem;
   color: var(--ink-faint);
@@ -992,12 +992,12 @@ button.slot-empty:hover:not(:disabled) {
   margin: 0.6rem 0 0;
 }
 
-/* ===== Glisser-déposer : fantôme et zone de retrait ===== */
+/* ===== Drag and drop: ghost and discard zone ===== */
 
 .drag-ghost {
   position: fixed;
   z-index: 200;
-  /* léger agrandissement : retour visuel de prise */
+  /* slight enlargement: visual pickup feedback */
   transform: translate(-50%, -130%) scale(1.05);
   background: var(--accent);
   color: #fff;
@@ -1006,7 +1006,7 @@ button.slot-empty:hover:not(:disabled) {
   padding: 0.35rem 0.75rem;
   border-radius: 999px;
   pointer-events: none;
-  /* ombre marquée : retour visuel de prise */
+  /* pronounced shadow: visual pickup feedback */
   box-shadow: 0 6px 20px rgba(31, 41, 51, 0.35);
   max-width: 240px;
   white-space: nowrap;
@@ -1035,7 +1035,7 @@ button.slot-empty:hover:not(:disabled) {
   border-style: solid;
 }
 
-/* ===== Tables de données ===== */
+/* ===== Data tables ===== */
 
 .table-wrap {
   overflow-x: auto;
@@ -1096,7 +1096,7 @@ button.slot-empty:hover:not(:disabled) {
   text-align: right;
 }
 
-/* Menu « ⋯ » des lignes de patients */
+/* "⋯" menu on patient rows */
 
 .row-menu-anchor {
   position: relative;
@@ -1185,7 +1185,7 @@ button.slot-empty:hover:not(:disabled) {
   color: var(--accent-dark);
 }
 
-/* ===== Fenêtres modales ===== */
+/* ===== Modal windows ===== */
 
 .modal-backdrop {
   position: fixed;
@@ -1228,7 +1228,7 @@ button.slot-empty:hover:not(:disabled) {
   margin-top: 1.25rem;
 }
 
-/* ===== Historique (journal quotidien) ===== */
+/* ===== History (daily log) ===== */
 
 .day-nav {
   display: flex;
@@ -1334,7 +1334,7 @@ button.slot-empty:hover:not(:disabled) {
   white-space: pre-wrap;
 }
 
-/* ===== Historique du patient (fusion audit + horaire) ===== */
+/* ===== Patient history (audit + schedule merged) ===== */
 
 .history-list {
   list-style: none;
@@ -1399,7 +1399,7 @@ button.slot-empty:hover:not(:disabled) {
   margin-top: 0.2rem;
 }
 
-/* ===== Réglages ===== */
+/* ===== Settings ===== */
 
 .settings-section {
   background: var(--card);
@@ -1466,7 +1466,7 @@ button.slot-empty:hover:not(:disabled) {
   min-width: 280px;
 }
 
-/* Jours fériés — liste et formulaire d'ajout */
+/* Holidays — list and add form */
 
 .holiday-list {
   list-style: none;
@@ -1534,7 +1534,7 @@ button.slot-empty:hover:not(:disabled) {
   }
 }
 
-/* Initiales — édition en place dans le tableau des utilisateurs */
+/* Initials — in-place editing in the users table */
 
 .initials-cell {
   white-space: nowrap;
@@ -1563,7 +1563,7 @@ button.slot-empty:hover:not(:disabled) {
   font-style: italic;
 }
 
-/* Crayon toujours visible : l'affordance au survol n'existe pas au tactile */
+/* Pencil always visible: hover affordance does not exist on touch */
 .edit-glyph {
   margin-left: 0.35rem;
   font-size: 0.85em;
@@ -1588,7 +1588,7 @@ button.slot-empty:hover:not(:disabled) {
   outline-offset: 1px;
 }
 
-/* ===== Impression : contrôles + document ===== */
+/* ===== Print: controls + document ===== */
 
 .print-controls {
   display: flex;
@@ -1695,7 +1695,7 @@ button.slot-empty:hover:not(:disabled) {
   font-size: 0.88rem; /* match .print-table cells */
 }
 
-/* ===== Impression (@media print) ===== */
+/* ===== Print (@media print) ===== */
 
 @media print {
   .no-print,
@@ -1774,7 +1774,7 @@ button.slot-empty:hover:not(:disabled) {
   }
 }
 
-/* ===== Petits écrans ===== */
+/* ===== Small screens ===== */
 
 @media (max-width: 720px) {
   .topnav-inner {
@@ -1786,7 +1786,7 @@ button.slot-empty:hover:not(:disabled) {
     padding: 1.25rem 0.6rem 3rem;
   }
 
-  /* Barre compacte : marque + hamburger; le menu remplace les liens */
+  /* Compact bar: brand + hamburger; the menu replaces the links */
   .nav-links,
   .nav-user {
     display: none;
@@ -1832,8 +1832,8 @@ button.slot-empty:hover:not(:disabled) {
     font-size: 0.68rem;
   }
 
-  /* Gouttière de la palette : ~16 px au total entre les cartes et le bord de l'écran
-     (0.4rem ici + 0.6rem de retrait de .page), cohérent avec le reste de la page */
+  /* Palette gutter: ~16 px total between the cards and the screen edge
+     (0.4rem here + 0.6rem of .page inset), consistent with the rest of the page */
   .palette {
     padding-left: 0.4rem;
     padding-right: 0.4rem;
@@ -1844,7 +1844,7 @@ button.slot-empty:hover:not(:disabled) {
     padding: 0.55rem 0.5rem;
   }
 
-  /* Journal : rangées serrées à 400px et moins */
+  /* Log: tight rows at 400px and below */
   .log-row {
     gap: 0.5rem;
     padding: 0.45rem 0.6rem;

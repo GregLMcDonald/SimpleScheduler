@@ -23,12 +23,12 @@ function AppShell() {
   const navRef = useRef<HTMLElement | null>(null);
   const location = useLocation();
 
-  // Fermer le menu mobile au changement de route (tap sur un lien)
+  // Close the mobile menu on route change (tap on a link)
   useEffect(() => {
     setMenuOpen(false);
   }, [location.pathname]);
 
-  // Fermer sur clic à l'extérieur et sur Échap
+  // Close on outside click and on Escape
   useEffect(() => {
     if (!menuOpen) return;
     const onPointerDown = (e: PointerEvent) => {
@@ -53,7 +53,7 @@ function AppShell() {
         <div className="topnav-inner">
           <span className="brand">Horaire ECT</span>
 
-          {/* Navigation bureau */}
+          {/* Desktop navigation */}
           <nav className="nav-links" aria-label="Navigation principale">
             {NAV_ITEMS.map((item) => (
               <NavLink key={item.to} to={item.to} end={item.end}>
@@ -70,7 +70,7 @@ function AppShell() {
             </button>
           </div>
 
-          {/* Bouton hamburger (petits écrans) */}
+          {/* Hamburger button (small screens) */}
           <button
             type="button"
             className="nav-burger"
@@ -84,7 +84,7 @@ function AppShell() {
           </button>
         </div>
 
-        {/* Menu déroulant mobile */}
+        {/* Mobile dropdown menu */}
         {menuOpen && (
           <nav className="nav-sheet" aria-label="Navigation principale">
             {NAV_ITEMS.map((item) => (

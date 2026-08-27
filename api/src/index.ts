@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { handle } from 'hono/aws-lambda';
-import { authMiddleware, loggingMiddleware } from './auth';
+import { authMiddleware, loggingMiddleware, originVerifyMiddleware } from './auth';
 import { patients } from './routes/patients';
 import { schedule } from './routes/schedule';
 import { holidays } from './routes/holidays';
@@ -13,6 +13,7 @@ import type { AppEnv } from './types';
 const app = new Hono<AppEnv>();
 
 app.use('*', loggingMiddleware);
+app.use('/api/*', originVerifyMiddleware);
 app.use('/api/*', authMiddleware);
 
 app.route('/api/patients', patients);

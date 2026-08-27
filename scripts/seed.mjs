@@ -21,7 +21,7 @@ const CLIENT_ID = process.env.COGNITO_CLIENT_ID ?? '6j0eajmmf1thd7kn8fk45b8n13';
 const EMAIL = process.env.SEED_EMAIL;
 const PASSWORD = process.env.SEED_PASSWORD;
 if (!EMAIL || !PASSWORD) {
-  console.error('Définir SEED_EMAIL et SEED_PASSWORD dans l’environnement.');
+  console.error('Set SEED_EMAIL and SEED_PASSWORD in the environment.');
   process.exit(1);
 }
 
@@ -54,13 +54,13 @@ function login() {
       onSuccess: (session) => resolve(session.getIdToken().getJwtToken()),
       onFailure: reject,
       newPasswordRequired: () =>
-        reject(new Error('Compte en attente de changement de mot de passe — connectez-vous une fois dans l’app d’abord.')),
+        reject(new Error('Account pending a password change — sign in once in the app first.')),
     });
   });
 }
 
 async function main() {
-  console.log(`Connexion à Cognito (${EMAIL})…`);
+  console.log(`Signing in to Cognito (${EMAIL})…`);
   const token = await login();
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 
@@ -72,7 +72,7 @@ async function main() {
   let created = 0;
   for (const p of PATIENTS) {
     if (knownFiles.has(p.fileNumber)) {
-      console.log(`— ${p.firstName} ${p.lastName} (dossier ${p.fileNumber}) existe déjà, ignoré`);
+      console.log(`— ${p.firstName} ${p.lastName} (file ${p.fileNumber}) already exists, skipped`);
       continue;
     }
     const res = await fetch(`${API_BASE}/patients`, {
@@ -86,12 +86,12 @@ async function main() {
       continue;
     }
     created++;
-    console.log(`✓ ${p.firstName} ${p.lastName} — ${p.frequency.times} fois / ${p.frequency.perWeeks} sem.`);
+    console.log(`✓ ${p.firstName} ${p.lastName} — ${p.frequency.times}x / ${p.frequency.perWeeks} wk`);
   }
-  console.log(`Terminé : ${created} créé(s), ${PATIENTS.length - created} ignoré(s)/échoué(s).`);
+  console.log(`Done: ${created} created, ${PATIENTS.length - created} skipped/failed.`);
 }
 
 main().catch((err) => {
-  console.error('Échec :', err.message ?? err);
+  console.error('Failed:', err.message ?? err);
   process.exit(1);
 });

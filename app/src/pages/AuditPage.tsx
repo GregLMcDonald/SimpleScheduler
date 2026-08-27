@@ -19,8 +19,8 @@ export function AuditPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Patients (badge) et utilisateurs (initiales) — chargés une fois; les initiales
-  // sont facultatives : en cas d'échec on retombe sur les courriels.
+  // Patients (badge) and users (initials) — loaded once; initials are
+  // optional: on failure we fall back to emails.
   useEffect(() => {
     api
       .listPatients()
@@ -71,7 +71,7 @@ export function AuditPage() {
     if (!e.patientId) return null;
     const p = patientById.get(e.patientId);
     if (!p) return 'Patient inconnu';
-    return patientFullName(p); // « Patient supprimé » si purgé
+    return patientFullName(p); // "Patient supprimé" when purged
   }
 
   return (

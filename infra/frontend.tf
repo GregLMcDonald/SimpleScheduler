@@ -120,6 +120,13 @@ resource "aws_cloudfront_distribution" "site" {
       origin_protocol_policy = "https-only"
       origin_ssl_protocols   = ["TLSv1.2"]
     }
+
+    # The Lambda rejects /api requests lacking this header, so the direct
+    # execute-api URL cannot bypass CloudFront (and any future WAF).
+    custom_header {
+      name  = "X-Origin-Verify"
+      value = random_password.origin_verify.result
+    }
   }
 
   default_cache_behavior {

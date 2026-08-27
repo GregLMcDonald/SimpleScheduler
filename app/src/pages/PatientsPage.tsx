@@ -20,7 +20,7 @@ function errMessage(err: unknown): string {
 }
 
 interface FormState {
-  id: string | null; // null = création
+  id: string | null; // null = creation
   firstName: string;
   lastName: string;
   fileNumber: string;
@@ -74,7 +74,7 @@ export function PatientsPage() {
     void load();
   }, [load]);
 
-  // Initiales des utilisateurs pour l'affichage des acteurs — échec toléré (repli sur courriel).
+  // User initials for actor display — failure tolerated (falls back to email).
   useEffect(() => {
     api
       .listUsers()
@@ -84,7 +84,7 @@ export function PatientsPage() {
 
   const initialsMap = useMemo(() => initialsByEmail(users), [users]);
 
-  // Fermer le menu « ⋯ » en cliquant ailleurs
+  // Close the "⋯" menu when clicking elsewhere
   useEffect(() => {
     if (!menuFor) return;
     const onDocPointerDown = (e: PointerEvent) => {

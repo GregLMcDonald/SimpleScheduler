@@ -11,16 +11,16 @@ import type { CognitoUser, CognitoUserSession } from 'amazon-cognito-identity-js
 import { getCurrentSession, getUserPool } from './cognito';
 
 export interface AuthContextValue {
-  /** Courriel de l'utilisateur connecté, ou null si déconnecté. */
+  /** Email of the signed-in user, or null when signed out. */
   email: string | null;
-  /** Vrai tant que la session initiale n'a pas été vérifiée. */
+  /** True until the initial session has been checked. */
   loading: boolean;
-  /** Message affiché sur l'écran de connexion (ex.: session expirée). */
+  /** Message shown on the login screen (e.g. expired session). */
   loginMessage: string | null;
   clearLoginMessage: () => void;
-  /** Jeton d'identité valide (rafraîchi automatiquement au besoin). */
+  /** Valid identity token (refreshed automatically when needed). */
   getIdToken: () => Promise<string>;
-  /** Appelé par l'écran de connexion après une authentification réussie. */
+  /** Called by the login screen after a successful authentication. */
   onSignedIn: (user: CognitoUser, session: CognitoUserSession) => void;
   signOut: (message?: string) => void;
 }
@@ -29,7 +29,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth doit être utilisé sous <AuthProvider>');
+  if (!ctx) throw new Error('useAuth must be used within <AuthProvider>');
   return ctx;
 }
 
@@ -47,13 +47,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       getUserPool().getCurrentUser()?.signOut();
     } catch {
-      // config manquante — rien à faire
+      // missing config — nothing to do
     }
     setEmail(null);
     setLoginMessage(message ?? null);
   }, []);
 
-  // Session existante au chargement.
+  // Existing session on load.
   useEffect(() => {
     let cancelled = false;
     getCurrentSession()

@@ -28,7 +28,7 @@ export function SettingsPage() {
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteSuccess, setInviteSuccess] = useState(false);
-  const [editingInitials, setEditingInitials] = useState<string | null>(null); // courriel en édition
+  const [editingInitials, setEditingInitials] = useState<string | null>(null); // email being edited
   const [initialsDraft, setInitialsDraft] = useState('');
   const [initialsError, setInitialsError] = useState<string | null>(null);
   const initialsCancelled = useRef(false);
@@ -109,7 +109,7 @@ export function SettingsPage() {
     const initials = initialsDraft.trim();
     setEditingInitials(null);
     const current = users.find((u) => u.email === email);
-    if (current && current.initials === initials) return; // rien à faire
+    if (current && current.initials === initials) return; // nothing to do
     try {
       const updated = await api.putUserInitials({ email, initials });
       setUsers((prev) => prev.map((u) => (u.email === email ? updated : u)));
@@ -160,7 +160,7 @@ export function SettingsPage() {
   function initialsKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (e.key === 'Enter') {
       e.preventDefault();
-      e.currentTarget.blur(); // le blur déclenche l'enregistrement
+      e.currentTarget.blur(); // the blur triggers the save
     } else if (e.key === 'Escape') {
       initialsCancelled.current = true;
       setEditingInitials(null);

@@ -1,6 +1,6 @@
 import type { Frequency, Patient } from '../types';
 
-/** « 3 fois / semaine » ou « 1 fois / 2 semaines » */
+/** "3 fois / semaine" or "1 fois / 2 semaines" */
 export function formatFrequency(f: Frequency): string {
   if (f.perWeeks === 1) {
     return `${f.times} fois / semaine`;
@@ -8,22 +8,22 @@ export function formatFrequency(f: Frequency): string {
   return `${f.times} fois / ${f.perWeeks} semaines`;
 }
 
-/** « 3:1 » — X traitements par période de Y semaines (forme compacte). */
+/** "3:1" — X treatments per period of Y weeks (compact form). */
 export function formatFrequencyRatio(f: Frequency): string {
   return `${f.times}:${f.perWeeks}`;
 }
 
-/** Nombre de jours entiers entre deux traitements : floor(7·Y/X). */
+/** Whole days between two treatments: floor(7·Y/X). */
 export function frequencyIntervalDays(f: Frequency): number {
   return Math.floor((f.perWeeks * 7) / f.times);
 }
 
-/** « 2 j » — intervalle en jours (forme compacte). */
+/** "2 j" — interval in days (compact form). */
 export function formatFrequencyInterval(f: Frequency): string {
   return `${frequencyIntervalDays(f)} j`;
 }
 
-/** « Marie Tremblay » — prénom puis nom; sécuritaire pour patient purgé. */
+/** "Marie Tremblay" — first name then last name; safe for a purged patient. */
 export function patientFullName(p: Patient): string {
   if (p.status === 'supprime' || (!p.firstName && !p.lastName)) {
     return 'Patient supprimé';

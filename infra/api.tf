@@ -101,6 +101,7 @@ resource "aws_lambda_function" "api" {
       USER_POOL_ID     = aws_cognito_user_pool.main.id
       CLIENT_ID        = aws_cognito_user_pool_client.spa.id
       USER_POOL_REGION = "ca-central-1"
+      CF_SECRET        = random_password.origin_verify.result
     }
   }
 

@@ -1,4 +1,4 @@
-// Utilitaires de dates — tout en heure locale, dates au format YYYY-MM-DD.
+// Date utilities — everything in local time, dates in YYYY-MM-DD format.
 
 export function toIsoDate(d: Date): string {
   const y = d.getFullYear();
@@ -12,16 +12,16 @@ export function parseIsoDate(iso: string): Date {
   return new Date(y, m - 1, d);
 }
 
-/** Lundi de la semaine contenant la date donnée. */
+/** Monday of the week containing the given date. */
 export function mondayOf(d: Date): Date {
   const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  const dow = copy.getDay(); // 0 = dimanche
+  const dow = copy.getDay(); // 0 = Sunday
   const diff = dow === 0 ? -6 : 1 - dow;
   copy.setDate(copy.getDate() + diff);
   return copy;
 }
 
-/** Prochain lundi strictement après aujourd'hui (ou aujourd'hui si lundi... non: le suivant). */
+/** Next Monday strictly after today (even when today is a Monday: the following one). */
 export function nextMonday(from: Date = new Date()): Date {
   const d = new Date(from.getFullYear(), from.getMonth(), from.getDate());
   const dow = d.getDay();
@@ -36,7 +36,7 @@ export function addDays(d: Date, n: number): Date {
   return copy;
 }
 
-/** Les 5 jours ouvrables (lundi à vendredi) à partir d'un lundi. */
+/** The 5 weekdays (Monday to Friday) starting from a Monday. */
 export function weekdaysOf(monday: Date): Date[] {
   return [0, 1, 2, 3, 4].map((i) => addDays(monday, i));
 }
@@ -68,19 +68,19 @@ const dateTimeFmt = new Intl.DateTimeFormat('fr-CA', {
   minute: '2-digit',
 });
 
-/** « lundi 31 août 2026 » */
+/** "lundi 31 août 2026" */
 export function formatLongDate(d: Date | string): string {
   return longFmt.format(typeof d === 'string' ? parseIsoDate(d) : d);
 }
 
-/** « lundi 31 août » */
+/** "lundi 31 août" */
 export function formatDayMonth(d: Date | string): string {
   return dayMonthFmt.format(typeof d === 'string' ? parseIsoDate(d) : d);
 }
 
 const shortWeekdayFmt = new Intl.DateTimeFormat('fr-CA', { weekday: 'short' });
 
-/** « lun. 31/08 » — entête compact de colonne */
+/** "lun. 31/08" — compact column header */
 export function formatShortDayMonth(d: Date | string): string {
   const date = typeof d === 'string' ? parseIsoDate(d) : d;
   const dd = String(date.getDate()).padStart(2, '0');
@@ -88,7 +88,7 @@ export function formatShortDayMonth(d: Date | string): string {
   return `${shortWeekdayFmt.format(date)} ${dd}/${mm}`;
 }
 
-/** « 31/08 » — jour/mois numérique compact (à partir d'un YYYY-MM-DD ou d'une Date) */
+/** "31/08" — compact numeric day/month (from a YYYY-MM-DD string or a Date) */
 export function formatDdMm(d: Date | string): string {
   const date = typeof d === 'string' ? parseIsoDate(d) : d;
   const dd = String(date.getDate()).padStart(2, '0');
@@ -96,12 +96,12 @@ export function formatDdMm(d: Date | string): string {
   return `${dd}/${mm}`;
 }
 
-/** « 31 août 2026 » */
+/** "31 août 2026" */
 export function formatShortDate(d: Date | string): string {
   return shortDateFmt.format(typeof d === 'string' ? parseIsoDate(d) : d);
 }
 
-/** « 31 août 2026, 14 h 05 » (à partir d'un ISO 8601 complet) */
+/** "31 août 2026, 14 h 05" (from a full ISO 8601 timestamp) */
 export function formatDateTime(iso: string): string {
   return dateTimeFmt.format(new Date(iso));
 }
@@ -111,12 +111,12 @@ const timeFmt = new Intl.DateTimeFormat('fr-CA', {
   minute: '2-digit',
 });
 
-/** « 18 h 21 » (à partir d'un ISO 8601 complet, sans secondes) */
+/** "18 h 21" (from a full ISO 8601 timestamp, no seconds) */
 export function formatTime(iso: string): string {
   return timeFmt.format(new Date(iso));
 }
 
-/** « Semaine du 31 août 2026 » */
+/** "Semaine du 31 août 2026" */
 export function weekLabel(monday: Date): string {
   return `Semaine du ${shortDateFmt.format(monday)}`;
 }

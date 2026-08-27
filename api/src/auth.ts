@@ -19,6 +19,19 @@ function getVerifier() {
   return verifier;
 }
 
+/**
+ * Rejects requests that bypass CloudFront: CloudFront injects a secret origin header
+ * (X-Origin-Verify) on the /api/* behavior; direct execute-api calls lack it.
+ * Skipped when CF_SECRET is unset (local dev).
+ */
+export const originVerifyMiddleware = createMiddleware<AppEnv>(async (c, next) => {
+  const secret = process.env.CF_SECRET;
+  if (secret && c.req.header('x-origin-verify') !== secret) {
+    return c.json({ error: 'Accès refusé' }, 403);
+  }
+  await next();
+});
+
 /** Verifies the Cognito ID token and attaches the actor email to the context. */
 export const authMiddleware = createMiddleware<AppEnv>(async (c, next) => {
   const header = c.req.header('authorization') ?? '';

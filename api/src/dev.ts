@@ -5,5 +5,5 @@ import app from './index';
 
 const port = 8787;
 serve({ fetch: app.fetch, port }, (info) => {
-  console.log(`API locale sur http://localhost:${info.port}`);
+  console.log(`Local API on http://localhost:${info.port}`);
 });

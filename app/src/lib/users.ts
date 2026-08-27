@@ -1,8 +1,8 @@
-// Affichage des acteurs : initiales quand définies, sinon courriel.
+// Actor display: initials when set, email otherwise.
 
 import type { AppUser } from '../types';
 
-/** Carte courriel → initiales (entrées vides ignorées). */
+/** Email → initials map (empty entries ignored). */
 export function initialsByEmail(users: AppUser[]): Map<string, string> {
   const map = new Map<string, string>();
   for (const u of users) {
@@ -11,7 +11,7 @@ export function initialsByEmail(users: AppUser[]): Map<string, string> {
   return map;
 }
 
-/** Initiales de l'acteur si connues, sinon son courriel. */
+/** Actor's initials when known, their email otherwise. */
 export function actorLabel(map: Map<string, string>, email: string): string {
   return map.get(email) ?? email;
 }

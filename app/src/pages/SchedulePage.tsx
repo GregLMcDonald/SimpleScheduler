@@ -19,14 +19,14 @@ import {
 } from '../lib/patients';
 import type { Holiday, Patient, SlotAssignment, SlotId, WeekInfo } from '../types';
 
-const SLOT_IDS: SlotId[] = ['R1', 'R2', 'DEP']; // ordre des rangées : R1, R2, DEP
+const SLOT_IDS: SlotId[] = ['R1', 'R2', 'DEP']; // row order: R1, R2, DEP
 
-// Glisser-déposer : réglages tactiles
-const LONG_PRESS_MS = 300; // appui long avant la prise (tactile/stylet)
-const LONG_PRESS_TOLERANCE_PX = 8; // au-delà, c'est un défilement
-const MOUSE_DRAG_THRESHOLD_PX = 6; // seuil de mouvement pour la souris
-const AUTO_SCROLL_MARGIN_PX = 70; // zone près des bords qui déclenche le défilement auto
-const AUTO_SCROLL_MAX_SPEED_PX = 16; // vitesse max (px par image)
+// Drag and drop: touch settings
+const LONG_PRESS_MS = 300; // long press before pickup (touch/stylus)
+const LONG_PRESS_TOLERANCE_PX = 8; // beyond this, it's a scroll
+const MOUSE_DRAG_THRESHOLD_PX = 6; // movement threshold for the mouse
+const AUTO_SCROLL_MARGIN_PX = 70; // zone near the edges that triggers auto-scroll
+const AUTO_SCROLL_MAX_SPEED_PX = 16; // max speed (px per frame)
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Une erreur inattendue est survenue.';
@@ -37,7 +37,7 @@ function splitKey(key: string): { date: string; slot: SlotId } {
   return { date, slot: slot as SlotId };
 }
 
-// Représentation de la fréquence dans la palette : « X:Y » ou intervalle en jours
+// Frequency representation in the palette: "X:Y" or interval in days
 type FreqMode = 'ratio' | 'interval';
 const FREQ_MODE_KEY = 'horaire.freqMode';
 
@@ -53,7 +53,7 @@ function saveFreqMode(mode: FreqMode) {
   try {
     localStorage.setItem(FREQ_MODE_KEY, mode);
   } catch {
-    // stockage local indisponible — préférence non persistée
+    // local storage unavailable — preference not persisted
   }
 }
 
@@ -66,7 +66,7 @@ interface DragState {
   label: string;
   x: number;
   y: number;
-  over: string | null; // clé de case, 'discard', ou null
+  over: string | null; // slot key, 'discard', or null
 }
 
 interface PendingDrag {
@@ -89,25 +89,25 @@ export function SchedulePage() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // Palette : représentation de la fréquence + aide
+  // Palette: frequency representation + help
   const [freqMode, setFreqMode] = useState<FreqMode>(loadFreqMode);
   const [freqHelpOpen, setFreqHelpOpen] = useState(false);
 
-  // Sélection tactile (case vide OU carte patient), menu « Retirer » sur case attribuée
+  // Touch selection (empty slot OR patient card), "Retirer" menu on an assigned slot
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
   const [selectedPatient, setSelectedPatient] = useState<string | null>(null);
   const [assignedMenu, setAssignedMenu] = useState<string | null>(null);
 
-  // Glisser-déposer (pointer events)
+  // Drag and drop (pointer events)
   const pendingDrag = useRef<PendingDrag | null>(null);
   const suppressClick = useRef(false);
   const [drag, setDrag] = useState<DragState | null>(null);
-  const dragActive = useRef(false); // miroir synchrone de `drag` pour les listeners natifs
+  const dragActive = useRef(false); // synchronous mirror of `drag` for native listeners
   const longPressTimer = useRef<number | null>(null);
   const pointerPos = useRef({ x: 0, y: 0 });
   const autoScrollRaf = useRef<number | null>(null);
 
-  // Médecin de la semaine
+  // Doctor of the week
   const [editingDoctor, setEditingDoctor] = useState(false);
   const [doctorDraft, setDoctorDraft] = useState('');
   const cancelDoctorEdit = useRef(false);
@@ -144,7 +144,7 @@ export function SchedulePage() {
     void load();
   }, [load]);
 
-  // Désélection en touchant ailleurs
+  // Deselect when tapping elsewhere
   useEffect(() => {
     function onDocPointerDown(e: PointerEvent) {
       const t = e.target as HTMLElement | null;
@@ -174,8 +174,8 @@ export function SchedulePage() {
     return map;
   }, [slots]);
 
-  // Nombre de cases occupées par patient dans la semaine affichée (dérivé de `slots`,
-  // donc toujours à jour après les mises à jour optimistes)
+  // Number of slots occupied per patient in the displayed week (derived from `slots`,
+  // so always current after optimistic updates)
   const assignedCounts = useMemo(() => {
     const map = new Map<string, number>();
     for (const s of slots) map.set(s.patientId, (map.get(s.patientId) ?? 0) + 1);
@@ -196,7 +196,7 @@ export function SchedulePage() {
     setAssignedMenu(null);
   }
 
-  // --- Mutations optimistes (attribution / retrait / déplacement) ---
+  // --- Optimistic mutations (assign / remove / move) ---
 
   async function runOptimistic(next: SlotAssignment[], fn: () => Promise<unknown>) {
     setActionError(null);
@@ -204,7 +204,7 @@ export function SchedulePage() {
     setSlots(next);
     try {
       await fn();
-      await load(); // resynchronisation silencieuse
+      await load(); // silent resync
     } catch (err) {
       setSlots(prev);
       setActionError(errMessage(err));
@@ -246,7 +246,7 @@ export function SchedulePage() {
     );
   }
 
-  // --- Interactions tactiles (tap) ---
+  // --- Touch interactions (tap) ---
 
   function onEmptySlotClick(key: string) {
     if (suppressClick.current) return;
@@ -277,12 +277,12 @@ export function SchedulePage() {
     setAssignedMenu((k) => (k === key ? null : key));
   }
 
-  // --- Glisser-déposer (pointer events) ---
-  // Souris : prise immédiate après un léger mouvement (seuil).
-  // Tactile/stylet : appui long (~300 ms) avant la prise, pour préserver le
-  // défilement natif de la page (touch-action: pan-y sur les éléments glissables).
-  // Une fois le glisser actif, un listener `touchmove` non passif au niveau du
-  // document bloque le défilement natif restant via preventDefault.
+  // --- Drag and drop (pointer events) ---
+  // Mouse: immediate pickup after a slight movement (threshold).
+  // Touch/stylus: long press (~300 ms) before pickup, to preserve the page's
+  // native scrolling (touch-action: pan-y on draggable elements).
+  // Once the drag is active, a non-passive `touchmove` listener at the document
+  // level blocks the remaining native scrolling via preventDefault.
 
   function hitTest(x: number, y: number): string | null {
     const el = document.elementFromPoint(x, y);
@@ -292,12 +292,12 @@ export function SchedulePage() {
     return slotEl?.dataset.slotkey ?? null;
   }
 
-  // Bloque le défilement natif pendant un glisser actif (doit être non passif)
+  // Blocks native scrolling during an active drag (must be non-passive)
   const blockTouchScroll = useCallback((e: TouchEvent) => {
     e.preventDefault();
   }, []);
 
-  // Défilement automatique près des bords de la fenêtre pendant un glisser
+  // Auto-scroll near the window edges during a drag
   const autoScrollStep = useCallback(() => {
     const { x, y } = pointerPos.current;
     const vh = window.innerHeight;
@@ -309,7 +309,7 @@ export function SchedulePage() {
     }
     if (delta !== 0) {
       window.scrollBy(0, delta);
-      // le contenu bouge sous le pointeur : recalculer la cible survolée
+      // the content moves under the pointer: recompute the hovered target
       setDrag((d) => (d ? { ...d, over: hitTest(x, y) } : d));
     }
     autoScrollRaf.current = requestAnimationFrame(autoScrollStep);
@@ -344,7 +344,7 @@ export function SchedulePage() {
     }
   }, [blockTouchScroll]);
 
-  // Nettoyage au démontage
+  // Cleanup on unmount
   useEffect(
     () => () => {
       clearLongPress();
@@ -368,7 +368,7 @@ export function SchedulePage() {
     pendingDrag.current = pending;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     if (e.pointerType !== 'mouse') {
-      // Tactile : la prise n'a lieu qu'après un appui long immobile
+      // Touch: pickup only happens after a motionless long press
       longPressTimer.current = window.setTimeout(() => {
         longPressTimer.current = null;
         const p = pendingDrag.current;
@@ -388,8 +388,8 @@ export function SchedulePage() {
       if (p.pointerType === 'mouse') {
         if (dist >= MOUSE_DRAG_THRESHOLD_PX) startDrag(p, e.clientX, e.clientY);
       } else if (dist > LONG_PRESS_TOLERANCE_PX) {
-        // Le doigt bouge avant l'appui long : c'est un défilement, on laisse
-        // le navigateur s'en charger (touch-action: pan-y)
+        // The finger moves before the long press: it's a scroll, let the
+        // browser handle it (touch-action: pan-y)
         clearLongPress();
         pendingDrag.current = null;
       }
@@ -405,7 +405,7 @@ export function SchedulePage() {
     if (!p || p.pointerId !== e.pointerId) return;
     pendingDrag.current = null;
     clearLongPress();
-    if (!dragActive.current) return; // simple tap : laisser le clic faire son travail
+    if (!dragActive.current) return; // simple tap: let the click do its job
     endDragSideEffects();
     const target = drag ? drag.over : hitTest(e.clientX, e.clientY);
     setDrag(null);
@@ -447,7 +447,7 @@ export function SchedulePage() {
     }
   }
 
-  // --- Palette : bascule de la représentation de la fréquence ---
+  // --- Palette: frequency representation toggle ---
 
   function changeFreqMode(mode: FreqMode) {
     setFreqMode(mode);
@@ -456,7 +456,7 @@ export function SchedulePage() {
 
   const formatPaletteFrequency = freqMode === 'interval' ? formatFrequencyInterval : formatFrequencyRatio;
 
-  // --- Médecin de la semaine ---
+  // --- Doctor of the week ---
 
   function startDoctorEdit() {
     cancelDoctorEdit.current = false;

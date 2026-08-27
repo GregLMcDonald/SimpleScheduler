@@ -4,7 +4,7 @@ interface ModalProps {
   title: string;
   onClose: () => void;
   children: ReactNode;
-  /** Largeur maximale en px (défaut 480). */
+  /** Maximum width in px (default 480). */
   width?: number;
 }
 

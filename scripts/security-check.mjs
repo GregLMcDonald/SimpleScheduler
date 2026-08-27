@@ -1,8 +1,8 @@
-// Suite d'auto-vérification de sécurité — à lancer contre le vrai backend.
+// Security self-check suite — run against the real backend.
 //   node scripts/security-check.mjs
-// Optionnel : API_DIRECT_URL=https://xxxx.execute-api.ca-central-1.amazonaws.com
-//   (terraform output api_endpoint) pour vérifier aussi l'URL directe.
-// Aucune donnée n'est créée ni modifiée : tout doit être rejeté avant d'agir.
+// Optional: API_DIRECT_URL=https://xxxx.execute-api.ca-central-1.amazonaws.com
+//   (terraform output api_endpoint) to also check the direct URL.
+// No data is created or modified: everything must be rejected before acting.
 
 const APP = process.env.APP_URL ?? 'https://horaire.goojaji.com';
 const DIRECT = process.env.API_DIRECT_URL ?? null;
@@ -41,21 +41,21 @@ async function expect401(base, method, path, body) {
   return res.status === 401;
 }
 
-console.log(`Cible : ${APP}\n`);
+console.log(`Target: ${APP}\n`);
 
-// --- 1. HTTPS forcé ---
+// --- 1. HTTPS enforced ---
 console.log('HTTPS');
 {
   const res = await fetch(APP.replace('https://', 'http://') + '/', { redirect: 'manual' });
   ok(
-    'HTTP redirigé vers HTTPS (301)',
+    'HTTP redirected to HTTPS (301)',
     res.status === 301 && (res.headers.get('location') ?? '').startsWith('https://'),
     `status=${res.status}`,
   );
 }
 
-// --- 2. API fermée sans jeton ---
-console.log('\nAPI sans authentification → 401 attendu partout');
+// --- 2. API closed without a token ---
+console.log('\nAPI without authentication → 401 expected everywhere');
 const NO_AUTH_CASES = [
   ['GET', '/api/patients'],
   ['POST', '/api/patients', { firstName: 'x', lastName: 'x', fileNumber: '0', frequency: { times: 1, perWeeks: 1 } }],
@@ -75,18 +75,18 @@ for (const [method, path, body] of NO_AUTH_CASES) {
   ok(`${method} ${path.split('?')[0]}`, await expect401(APP, method, path, body));
 }
 
-// --- 3. Jeton invalide / forgé ---
-console.log('\nJetons invalides → 401 attendu');
+// --- 3. Invalid / forged token ---
+console.log('\nInvalid tokens → 401 expected');
 for (const [name, token] of [
-  ['jeton fantaisiste', 'Bearer not-a-jwt'],
-  ['JWT forgé (signature bidon)', 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ4IiwiZW1haWwiOiJ4QHguY29tIn0.aW52YWxpZA'],
-  ['schéma Basic', 'Basic dXNlcjpwYXNz'],
+  ['nonsense token', 'Bearer not-a-jwt'],
+  ['forged JWT (bogus signature)', 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ4IiwiZW1haWwiOiJ4QHguY29tIn0.aW52YWxpZA'],
+  ['Basic scheme', 'Basic dXNlcjpwYXNz'],
 ]) {
   const res = await fetch(`${APP}/api/patients`, { headers: { Authorization: token } });
   ok(name, res.status === 401, `status=${res.status}`);
 }
 
-// --- 4. Pas de CORS permissif ---
+// --- 4. No permissive CORS ---
 console.log('\nCORS');
 {
   const res = await fetch(`${APP}/api/patients`, {
@@ -95,41 +95,45 @@ console.log('\nCORS');
   });
   const allow = res.headers.get('access-control-allow-origin');
   ok(
-    'aucune autorisation CORS pour une origine étrangère',
+    'no CORS allowance for a foreign origin',
     allow === null || allow === '',
     `Access-Control-Allow-Origin=${allow}`,
   );
 }
 
-// --- 5. En-têtes de sécurité (palier 1 — ⚠ tant que non déployés) ---
-console.log('\nEn-têtes de sécurité (SPA)');
+// --- 5. Security headers (tier 1 — ⚠ until deployed) ---
+console.log('\nSecurity headers (SPA)');
 {
   const res = await fetch(`${APP}/`);
   const h = (n) => res.headers.get(n);
-  warnIf('Strict-Transport-Security', !h('strict-transport-security'), 'absent (palier 1)');
-  warnIf('X-Content-Type-Options', h('x-content-type-options') !== 'nosniff', 'absent (palier 1)');
-  warnIf('X-Frame-Options', !h('x-frame-options'), 'absent (palier 1)');
+  warnIf('Strict-Transport-Security', !h('strict-transport-security'), 'missing (tier 1)');
+  warnIf('X-Content-Type-Options', h('x-content-type-options') !== 'nosniff', 'missing (tier 1)');
+  warnIf('X-Frame-Options', !h('x-frame-options'), 'missing (tier 1)');
 }
 
-// --- 6. Fuites d'erreur ---
-console.log('\nContenu des erreurs');
+// --- 6. Error leakage ---
+console.log('\nError contents');
 {
   const res = await fetch(`${APP}/api/patients`);
   const text = await res.text();
   ok(
-    'le 401 ne contient ni stack trace ni détail interne',
+    'the 401 contains no stack trace or internal detail',
     !/at |Error:|node_modules|dynamodb/i.test(text) && text.length < 200,
     text.slice(0, 80),
   );
 }
 
-// --- 7. URL directe execute-api (optionnel) ---
+// --- 7. Direct execute-api URL (optional) ---
 if (DIRECT) {
-  console.log('\nURL directe execute-api');
-  ok('GET /api/patients sans jeton → 401', await expect401(DIRECT, 'GET', '/api/patients'));
+  console.log('\nDirect execute-api URL');
+  // With the CloudFront origin lock deployed, direct calls are rejected with 403
+  // (missing X-Origin-Verify) even before auth; 401 means the lock isn't live yet.
+  const res = await fetch(`${DIRECT}/api/patients`, { redirect: 'manual' });
+  ok('rejected without CloudFront (403) or at least unauthenticated (401)', res.status === 403 || res.status === 401, `status=${res.status}`);
+  warnIf('CloudFront origin lock active (403)', res.status !== 403, `status=${res.status} — tier 2 item 4 not deployed yet`);
 } else {
-  console.log('\n(API_DIRECT_URL non fourni — vérification execute-api sautée)');
+  console.log('\n(API_DIRECT_URL not provided — execute-api check skipped)');
 }
 
-console.log(`\nRésultat : ${pass} ✓, ${warn} ⚠, ${fail} ✗`);
+console.log(`\nResult: ${pass} ✓, ${warn} ⚠, ${fail} ✗`);
 if (fail > 0) process.exit(1);

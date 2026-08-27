@@ -26,7 +26,7 @@ export type SignInResult =
   | { kind: 'success'; user: CognitoUser; session: CognitoUserSession }
   | { kind: 'new-password-required'; user: CognitoUser };
 
-/** Connexion SRP; peut exiger un nouveau mot de passe (première connexion). */
+/** SRP sign-in; may require a new password (first login). */
 export function signIn(email: string, password: string): Promise<SignInResult> {
   const user = new CognitoUser({ Username: email, Pool: getUserPool() });
   const details = new AuthenticationDetails({ Username: email, Password: password });
@@ -39,7 +39,7 @@ export function signIn(email: string, password: string): Promise<SignInResult> {
   });
 }
 
-/** Répond au défi NEW_PASSWORD_REQUIRED. */
+/** Answers the NEW_PASSWORD_REQUIRED challenge. */
 export function completeNewPassword(
   user: CognitoUser,
   newPassword: string,
@@ -53,8 +53,8 @@ export function completeNewPassword(
 }
 
 /**
- * Session courante de l'utilisateur mémorisé (localStorage); la bibliothèque
- * rafraîchit automatiquement avec le refresh token si le jeton est expiré.
+ * Current session of the remembered user (localStorage); the library
+ * refreshes automatically with the refresh token if the token is expired.
  */
 export function getCurrentSession(): Promise<{
   user: CognitoUser;
@@ -73,7 +73,7 @@ export function getCurrentSession(): Promise<{
   });
 }
 
-/** Message d'erreur Cognito en français. */
+/** Cognito error message in French (user-facing). */
 export function frenchAuthError(err: unknown): string {
   const e = err as { code?: string; name?: string; message?: string };
   const code = e?.code ?? e?.name ?? '';

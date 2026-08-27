@@ -21,8 +21,12 @@ from leaking, and maps onto Québec's Law 25 principles where noted.
 
 - **Application-level KMS encryption**: names + file number are encrypted into a single blob
   (`enc`) BEFORE reaching DynamoDB; PII-bearing audit details likewise (`encDetail`). A raw
-  table dump or leaked table read shows ciphertext, not names. Every decrypt is a KMS call
-  logged in CloudTrail; the key is a customer-managed CMK with rotation enabled.
+  table dump or leaked table read shows ciphertext, not names. Every decrypt that reaches
+  KMS is logged in CloudTrail (Console → CloudTrail → Event history, region ca-central-1,
+  filter Event name = `Decrypt` — 90 days retained by default, no trail needed; note the
+  Lambda's in-memory cache means warm-container decrypts don't hit KMS and thus don't log).
+  The key is a customer-managed CMK with annual rotation enabled (verified:
+  `aws kms get-key-rotation-status` → true, next rotation 2027-08-26).
 - **Storage encryption underneath**: the table itself uses SSE with the same CMK; PITR
   backups inherit it. The Terraform state bucket is versioned + KMS-encrypted.
 - The Lambda's in-memory decrypt cache lives only inside a running container and is keyed by

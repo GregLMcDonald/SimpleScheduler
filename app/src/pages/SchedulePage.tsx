@@ -838,7 +838,7 @@ export function SchedulePage() {
                 {(
                   [
                     ['nom', 'Nom'],
-                    ['prenom', 'Prénom'],
+                    ['prenom', 'Pré.'],
                     ['freq', 'Fréq.'],
                   ] as const
                 ).map(([mode, label]) => (

@@ -1947,11 +1947,22 @@ button.slot-empty:hover:not(:disabled) {
     font-size: 0.68rem;
   }
 
-  /* Palette gutter: ~16 px total between the cards and the screen edge
-     (0.4rem here + 0.6rem of .page inset), consistent with the rest of the page */
-  .palette {
-    padding-left: 0.4rem;
-    padding-right: 0.4rem;
+  /* No palette gutter: long-press pickup means the list needs no scroll margin,
+     and the header/info columns have no touch targets to protect. */
+
+  /* Both segmented controls (sort + frequency) side by side on one row */
+  .palette-head {
+    flex-wrap: nowrap;
+    gap: 0.4rem;
+  }
+
+  .palette-head .seg-option {
+    padding: 0.35rem 0.5rem;
+    font-size: 0.82rem;
+  }
+
+  .palette-head .help-btn {
+    flex: none;
   }
 
   .data-table th,

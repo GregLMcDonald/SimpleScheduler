@@ -26,7 +26,18 @@ from leaking, and maps onto Québec's Law 25 principles where noted.
   filter Event name = `Decrypt` — 90 days retained by default, no trail needed; note the
   Lambda's in-memory cache means warm-container decrypts don't hit KMS and thus don't log).
   The key is a customer-managed CMK with annual rotation enabled (verified:
-  `aws kms get-key-rotation-status` → true, next rotation 2027-08-26).
+  `aws kms get-key-rotation-status` → true, next rotation 2027-08-26). Two layers share this
+  key, and both show up in CloudTrail: application-level field decrypts (caller = the Lambda)
+  and DynamoDB's own SSE (caller = dynamodb.amazonaws.com with a tableName encryption context).
+  CloudTrail logs call metadata only — who acted on which patient lives in the app's own
+  audit trail, not in CloudTrail.
+- **Rotation mechanics**: automatic rotation swaps the backing key material yearly; the key
+  ID never changes, KMS retains every previous material generation forever and picks the
+  right one at decrypt — nothing is re-encrypted, old ciphertext always stays readable.
+- **Decryptability guarantee**: ciphertext is recoverable as long as the CMK exists. Key
+  deletion is the one unrecoverable event; AWS requires a cancellable 7–30-day waiting
+  window, and both the key and the table carry Terraform `prevent_destroy` guards so no
+  plan can remove them.
 - **Storage encryption underneath**: the table itself uses SSE with the same CMK; PITR
   backups inherit it. The Terraform state bucket is versioned + KMS-encrypted.
 - The Lambda's in-memory decrypt cache lives only inside a running container and is keyed by

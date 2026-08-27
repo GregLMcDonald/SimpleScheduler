@@ -1,6 +1,12 @@
 resource "aws_kms_key" "app" {
   description         = "${var.app_name} — PII field encryption (patient names, file numbers, audit detail) and DynamoDB SSE"
   enable_key_rotation = true
+
+  # Losing this key = every ciphertext, the table's SSE, and all PITR backups
+  # become permanently unrecoverable. No terraform plan may ever destroy it.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_kms_alias" "app" {
@@ -9,6 +15,11 @@ resource "aws_kms_alias" "app" {
 }
 
 resource "aws_dynamodb_table" "main" {
+  # The production data store — guard against accidental replacement/destroy.
+  lifecycle {
+    prevent_destroy = true
+  }
+
   name         = var.app_name
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "pk"

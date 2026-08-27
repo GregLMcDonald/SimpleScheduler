@@ -39,6 +39,7 @@ interface Patient {
   deletedAt: string | null;      // set on purge
   lastTreatment: string | null;  // response-only, computed: date (YYYY-MM-DD) of the most recent
                                  // slot assignment with date <= today, from gsi1 PATSLOT#<id>
+  nextTreatment: string | null;  // response-only, computed: date of the next assignment > today
 }
 
 type SlotId = 'R1' | 'R2' | 'DEP';

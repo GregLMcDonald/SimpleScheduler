@@ -14,6 +14,7 @@ export interface Patient {
   deletedAt: string | null;
   /** Response-only, computed: date (YYYY-MM-DD) of the most recent slot assignment <= today. */
   lastTreatment: string | null;
+  nextTreatment: string | null;
 }
 
 export type SlotId = 'R1' | 'R2' | 'DEP';

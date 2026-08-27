@@ -456,14 +456,15 @@ export function SchedulePage() {
 
   const formatPaletteFrequency = freqMode === 'interval' ? formatFrequencyInterval : formatFrequencyRatio;
 
-  // Last treatment follows the toggle: date (DD/MM) in ratio mode,
-  // days elapsed since ("il y a N j") in interval mode — comparable to the interval.
-  function formatLastTreatment(iso: string | null): string {
+  // Both treatment-date columns follow the toggle: dates (DD/MM) in ratio mode,
+  // relative days in interval mode ("il y a N j" / "dans N j") — comparable to the
+  // interval, and no reliance on hover (which doesn't exist on touch devices).
+  function formatTreatmentDate(iso: string | null): string {
     if (!iso) return '—';
     if (freqMode === 'ratio') return formatDdMm(iso);
-    const days = Math.floor((Date.now() - new Date(`${iso}T12:00:00`).getTime()) / 86_400_000);
-    if (days <= 0) return 'auj.';
-    return `il y a ${days} j`;
+    const days = Math.round((new Date(`${iso}T12:00:00`).getTime() - Date.now()) / 86_400_000);
+    if (days === 0) return 'auj.';
+    return days < 0 ? `il y a ${-days} j` : `dans ${days} j`;
   }
 
   // --- Doctor of the week ---
@@ -729,6 +730,7 @@ export function SchedulePage() {
                   <span />
                   <span className="palette-col-label">Fréq.</span>
                   <span className="palette-col-label">Dernier tx</span>
+                  <span className="palette-col-label">Prochain tx</span>
                 </div>
                 {actifPatients.map((p) => {
                   const isDragSource =
@@ -767,16 +769,8 @@ export function SchedulePage() {
                         )}
                       </button>
                       <span className="palette-freq">{formatPaletteFrequency(p.frequency)}</span>
-                      <span
-                        className="palette-last"
-                        title={
-                          p.lastTreatment
-                            ? `Dernier traitement : ${formatDdMm(p.lastTreatment)}`
-                            : 'Aucun traitement passé'
-                        }
-                      >
-                        {formatLastTreatment(p.lastTreatment)}
-                      </span>
+                      <span className="palette-last">{formatTreatmentDate(p.lastTreatment)}</span>
+                      <span className="palette-last">{formatTreatmentDate(p.nextTreatment)}</span>
                     </div>
                   );
                 })}

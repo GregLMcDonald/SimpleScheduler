@@ -52,10 +52,27 @@ async function getLastTreatment(id: string, today: string): Promise<string | nul
   return slot?.date ?? null;
 }
 
+/** Date (YYYY-MM-DD) of the patient's next slot assignment with date > today. */
+async function getNextTreatment(id: string, today: string): Promise<string | null> {
+  const out = await ddb.send(
+    new QueryCommand({
+      TableName: TABLE,
+      IndexName: 'gsi1',
+      KeyConditionExpression: 'gsi1pk = :pk AND gsi1sk > :sk',
+      ExpressionAttributeValues: { ':pk': `PATSLOT#${id}`, ':sk': `${today}#~` },
+      ScanIndexForward: true,
+      Limit: 1,
+    }),
+  );
+  const slot = (out.Items ?? [])[0] as { date: string } | undefined;
+  return slot?.date ?? null;
+}
+
 async function itemToPatient(item: PatientItem, today = torontoToday()): Promise<Patient> {
-  const [rawPii, lastTreatment] = await Promise.all([
+  const [rawPii, lastTreatment, nextTreatment] = await Promise.all([
     item.enc ? decryptString(item.enc) : Promise.resolve(null),
     getLastTreatment(item.id, today),
+    getNextTreatment(item.id, today),
   ]);
   const pii = rawPii ? (JSON.parse(rawPii) as Pii) : null;
   return {
@@ -70,6 +87,7 @@ async function itemToPatient(item: PatientItem, today = torontoToday()): Promise
     updatedAt: item.updatedAt,
     deletedAt: item.deletedAt ?? null,
     lastTreatment,
+    nextTreatment,
   };
 }
 

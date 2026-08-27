@@ -894,7 +894,7 @@ button.slot-empty:hover:not(:disabled) {
 
 .palette-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 3.4rem 4.4rem;
+  grid-template-columns: minmax(0, 1fr) 3.2rem 4.4rem 4.4rem;
   align-items: center;
   gap: 0.5rem;
 }

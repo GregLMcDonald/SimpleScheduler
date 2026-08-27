@@ -10,10 +10,19 @@ Dernière mise à jour : 2026-08-27.
 - **Auth** : Cognito SRP (le mot de passe ne transite jamais en clair, même sous TLS) ;
   inscription fermée (invitation seulement) ; mots de passe ≥ 12 caractères ;
   `prevent_user_existence_errors` (l'API de login ne révèle pas si un courriel existe).
-- **Verrouillage anti-force-brute intégré à Cognito** : échecs répétés ⇒ délais exponentiels
-  (jusqu'à ~15 min). Les tentatives de connexion vont DIRECTEMENT à Cognito — pas à notre
-  Lambda — et les appels d'authentification Cognito ne sont pas facturés à l'appel
-  (tarification par utilisateur actif/mois, 50 000 gratuits). Forcer le login ne nous coûte rien.
+- **Verrouillage anti-force-brute intégré à Cognito** : après ~5 échecs consécutifs, délais
+  exponentiels (doublent à chaque échec, plafond ~15 min). Détails importants :
+  - Clé = **le compte (username), pas l'IP d'origine**. Une attaque distribuée contre un compte
+    est quand même freinée ; en revanche un attaquant qui connaît le courriel d'un médecin peut
+    lui infliger ces délais (nuisance de disponibilité, auto-résolue en minutes — pas une brèche).
+  - Seuils fixés par AWS : **non configurables, non visibles** au palier standard. Si l'IP
+    devait compter un jour : WAF s'attache directement au user pool Cognito (rate-limit par IP,
+    ~5 $/mois), ou palier Plus (auth adaptative par IP/appareil — surdimensionné pour 3 comptes).
+  - Ces événements sont invisibles par défaut ; les échecs `InitiateAuth` sont dans CloudTrail
+    (alarme possible — voir palier 2).
+  - Les tentatives de connexion vont DIRECTEMENT à Cognito — pas à notre Lambda — et les appels
+    d'authentification ne sont pas facturés à l'appel (tarification par utilisateur actif/mois,
+    50 000 gratuits). Forcer le login ne nous coûte rien.
 - **API** : chaque requête `/api/*` exige un JWT vérifié (aws-jwt-verify) ; 401 sinon.
   Throttling API Gateway : 10 req/s, rafale 20.
 - **Données** : PII chiffrée applicativement (KMS) avant DynamoDB ; PII jamais dans les URLs

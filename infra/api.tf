@@ -82,7 +82,7 @@ resource "aws_lambda_function" "api" {
   runtime       = "nodejs22.x"
   architectures = ["arm64"]
   handler       = "index.handler"
-  memory_size   = 256
+  memory_size   = 1024 # CPU scales with memory: ~48 parallel TLS handshakes per patient-list call need it
   timeout       = 15
 
   # The zip is built separately (api/). The fileexists guard lets

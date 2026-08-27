@@ -123,6 +123,14 @@ patients.get('/', async (c) => {
   return c.json(result);
 });
 
+// GET /api/patients/:id — single patient with computed lastTreatment/nextTreatment,
+// so the SPA can refresh one entry after a slot mutation instead of the whole list.
+patients.get('/:id', async (c) => {
+  const item = await getPatientItem(c.req.param('id'));
+  if (!item) return c.json({ error: 'Patient introuvable' }, 404);
+  return c.json(await itemToPatient(item));
+});
+
 // POST /api/patients
 patients.post('/', async (c) => {
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;

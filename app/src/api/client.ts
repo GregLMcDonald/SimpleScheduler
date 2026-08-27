@@ -26,6 +26,7 @@ export class ApiError extends Error {
 
 export interface Api {
   listPatients(): Promise<Patient[]>;
+  getPatient(id: string): Promise<Patient>;
   createPatient(body: {
     firstName: string;
     lastName: string;
@@ -108,6 +109,7 @@ export function useApi(): Api {
 
     const api: Api = {
       listPatients: () => request('/patients'),
+      getPatient: (id) => request(`/patients/${id}`),
       createPatient: (body) => request('/patients', { method: 'POST', body: json(body) }),
       updatePatient: (id, body) =>
         request(`/patients/${id}`, { method: 'PUT', body: json(body) }),

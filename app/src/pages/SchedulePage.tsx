@@ -86,6 +86,7 @@ export function SchedulePage() {
   const [weeks, setWeeks] = useState<WeekInfo[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [loading, setLoading] = useState(true);
+  const [weekLoading, setWeekLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -121,26 +122,69 @@ export function SchedulePage() {
   const toIso = toIsoDate(days[4]);
   const todayIso = toIsoDate(new Date());
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      const [schedule, patientList] = await Promise.all([
-        api.getSchedule(fromIso, toIso),
-        api.listPatients(),
-      ]);
+  // Visible week, readable from async callbacks: a schedule response for a week
+  // the user has already left must be dropped, never applied.
+  const fromIsoRef = useRef(fromIso);
+  fromIsoRef.current = fromIso;
+
+  // The patient list is fetched once on mount (it is slow: KMS decrypts +
+  // per-patient queries). Week navigation only refetches the schedule; if the
+  // patients fetch failed, it is retried on the next navigation.
+  const patientsLoadedRef = useRef(false);
+
+  const loadSchedule = useCallback(
+    async (from: string, to: string) => {
+      const schedule = await api.getSchedule(from, to);
+      if (fromIsoRef.current !== from) return; // user navigated away: stale response
       setSlots(schedule.slots);
       setHolidays(schedule.holidays);
       setWeeks(schedule.weeks ?? []);
-      setPatients(patientList);
+    },
+    [api],
+  );
+
+  const loadPatients = useCallback(async () => {
+    const patientList = await api.listPatients();
+    patientsLoadedRef.current = true;
+    setPatients(patientList);
+  }, [api]);
+
+  // Refreshes a single patient after a slot mutation (keeps lastTreatment /
+  // nextTreatment / badges current). Silent on failure: the stale entry stays
+  // until the next full load. Merging by id is race-safe across navigations.
+  const refreshPatient = useCallback(
+    async (id: string) => {
+      try {
+        const fresh = await api.getPatient(id);
+        setPatients((ps) => ps.map((p) => (p.id === fresh.id ? fresh : p)));
+      } catch {
+        // keep the stale entry; the next full patients load will fix it
+      }
+    },
+    [api],
+  );
+
+  // Schedule for the visible week + the patient list if it is still missing
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      await Promise.all([
+        loadSchedule(fromIso, toIso),
+        patientsLoadedRef.current ? undefined : loadPatients(),
+      ]);
     } catch (err) {
       setError(errMessage(err));
     } finally {
       setLoading(false);
+      setWeekLoading(false);
     }
-  }, [api, fromIso, toIso]);
+  }, [loadSchedule, loadPatients, fromIso, toIso]);
 
   useEffect(() => {
-    setLoading(true);
+    // Full-page loading only until the first successful load; week navigation
+    // only dims the grid while the schedule refetches.
+    if (patientsLoadedRef.current) setWeekLoading(true);
+    else setLoading(true);
     setSelectedSlot(null);
     setSelectedPatient(null);
     setAssignedMenu(null);
@@ -213,17 +257,30 @@ export function SchedulePage() {
 
   // --- Optimistic mutations (assign / remove / move) ---
 
-  async function runOptimistic(next: SlotAssignment[], fn: () => Promise<unknown>) {
+  async function runOptimistic(
+    next: SlotAssignment[],
+    fn: () => Promise<unknown>,
+    affectedPatientId: string,
+  ) {
     setActionError(null);
     const prev = slots;
     setSlots(next);
     try {
       await fn();
-      await load(); // silent resync
     } catch (err) {
       setSlots(prev);
       setActionError(errMessage(err));
+      return;
     }
+    // Silent resync: only the visible week's schedule + only the affected
+    // patient, run concurrently. The mutation succeeded, so a resync failure
+    // never rolls back the optimistic state.
+    await Promise.all([
+      loadSchedule(fromIso, toIso).catch(() => {
+        // keep the optimistic slots; the next navigation will resync
+      }),
+      refreshPatient(affectedPatientId),
+    ]);
   }
 
   function assign(date: string, slot: SlotId, patientId: string) {
@@ -238,6 +295,7 @@ export function SchedulePage() {
     void runOptimistic(
       [...slots.filter((s) => !(s.date === date && s.slot === slot)), optimistic],
       () => api.putSlot({ date, slot, patientId }),
+      patientId,
     );
   }
 
@@ -246,6 +304,7 @@ export function SchedulePage() {
     void runOptimistic(
       slots.filter((s) => !(s.date === a.date && s.slot === a.slot)),
       () => api.clearSlot({ date: a.date, slot: a.slot }),
+      a.patientId,
     );
   }
 
@@ -258,6 +317,7 @@ export function SchedulePage() {
         await api.clearSlot({ date: a.date, slot: a.slot });
         await api.putSlot({ date, slot, patientId: a.patientId });
       },
+      a.patientId,
     );
   }
 
@@ -489,9 +549,10 @@ export function SchedulePage() {
     setArchiving(true);
     setActionError(null);
     try {
-      await api.archivePatient(archiveFor.id);
+      const archived = await api.archivePatient(archiveFor.id);
       setArchiveFor(null);
-      await load();
+      // The endpoint returns the updated patient: merge it directly, no refetch
+      setPatients((ps) => ps.map((p) => (p.id === archived.id ? archived : p)));
     } catch (err) {
       setActionError(errMessage(err));
     } finally {
@@ -605,7 +666,11 @@ export function SchedulePage() {
             )}
           </div>
 
-          <div className="schedule-wrap">
+          <div
+            className="schedule-wrap"
+            // Week navigation: lighter loading state, only on the grid
+            style={weekLoading ? { opacity: 0.5 } : undefined}
+          >
             <table className="schedule-table">
               <thead>
                 <tr>

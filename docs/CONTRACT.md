@@ -103,6 +103,7 @@ with appropriate 4xx/5xx. 401 for missing/invalid token.
 | Method & path | Body | Returns |
 |---|---|---|
 | GET `/api/patients` | — | `Patient[]` — ALL patients incl. archive/supprime (SPA filters) |
+| GET `/api/patients/:id` | — | `Patient` (single, with computed lastTreatment/nextTreatment) |
 | POST `/api/patients` | `{firstName, lastName, fileNumber, frequency, note?}` | `Patient` (201) |
 | PUT `/api/patients/:id` | any subset of the POST fields | `Patient` |
 | POST `/api/patients/:id/archive` | — | `Patient` |

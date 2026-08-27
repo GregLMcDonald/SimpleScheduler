@@ -14,8 +14,11 @@ import {
 import {
   formatFrequencyInterval,
   formatFrequencyRatio,
+  loadPatientSort,
+  PATIENT_SORT_OPTIONS,
   patientDisplayName,
   patientFullName,
+  savePatientSort,
   sortPatients,
   type PatientSort,
 } from '../lib/patients';
@@ -59,24 +62,6 @@ function saveFreqMode(mode: FreqMode) {
   }
 }
 
-const PALETTE_SORT_KEY = 'horaire.paletteSort';
-
-function loadPaletteSort(): PatientSort {
-  try {
-    const v = localStorage.getItem(PALETTE_SORT_KEY);
-    return v === 'prenom' || v === 'freq' ? v : 'nom';
-  } catch {
-    return 'nom';
-  }
-}
-
-function savePaletteSort(mode: PatientSort) {
-  try {
-    localStorage.setItem(PALETTE_SORT_KEY, mode);
-  } catch {
-    // local storage unavailable — preference not persisted
-  }
-}
 
 type DragSource =
   | { kind: 'palette'; patientId: string }
@@ -113,12 +98,12 @@ export function SchedulePage() {
 
   // Palette: frequency representation + sort order + help
   const [freqMode, setFreqMode] = useState<FreqMode>(loadFreqMode);
-  const [paletteSort, setPaletteSort] = useState<PatientSort>(loadPaletteSort);
+  const [paletteSort, setPaletteSort] = useState<PatientSort>(loadPatientSort);
   const [freqHelpOpen, setFreqHelpOpen] = useState(false);
 
   function changePaletteSort(mode: PatientSort) {
     setPaletteSort(mode);
-    savePaletteSort(mode);
+    savePatientSort(mode);
   }
 
   // Archive from the palette: confirmation target + in-flight flag
@@ -835,13 +820,7 @@ export function SchedulePage() {
           <section className="palette" aria-label="Patients actifs">
             <div className="palette-head">
               <div className="seg-control" role="group" aria-label="Tri des patients">
-                {(
-                  [
-                    ['nom', 'Nom'],
-                    ['prenom', 'Pré.'],
-                    ['freq', 'Fréq.'],
-                  ] as const
-                ).map(([mode, label]) => (
+                {PATIENT_SORT_OPTIONS.map(([mode, label]) => (
                   <button
                     key={mode}
                     type="button"

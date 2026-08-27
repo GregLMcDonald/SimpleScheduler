@@ -3,7 +3,16 @@ import { useApi } from '../api/client';
 import { Modal } from '../components/Modal';
 import { ErrorBox, Loading } from '../components/Feedback';
 import { formatDateTime, formatLongDate } from '../lib/dates';
-import { formatFrequencyRatio, patientFullName, sortPatientsByName } from '../lib/patients';
+import {
+  formatFrequencyRatio,
+  loadPatientSort,
+  PATIENT_SORT_OPTIONS,
+  patientDisplayName,
+  patientFullName,
+  savePatientSort,
+  sortPatients,
+  type PatientSort,
+} from '../lib/patients';
 import { actorLabel, initialsByEmail } from '../lib/users';
 import type { AppUser, AuditEntry, Patient, SlotAssignment } from '../types';
 
@@ -50,6 +59,12 @@ export function PatientsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const [sort, setSort] = useState<PatientSort>(loadPatientSort);
+
+  function changeSort(mode: PatientSort) {
+    setSort(mode);
+    savePatientSort(mode);
+  }
   const [form, setForm] = useState<FormState | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [menuFor, setMenuFor] = useState<string | null>(null);
@@ -100,8 +115,8 @@ export function PatientsPage() {
     const filtered = patients.filter((p) =>
       showArchived ? p.status === 'actif' || p.status === 'archive' : p.status === 'actif',
     );
-    return sortPatientsByName(filtered);
-  }, [patients, showArchived]);
+    return sortPatients(filtered, sort);
+  }, [patients, showArchived, sort]);
 
   async function mutate(fn: () => Promise<unknown>): Promise<boolean> {
     setBusy(true);
@@ -215,14 +230,29 @@ export function PatientsPage() {
             + Ajouter un patient
           </button>
         </div>
-        <label className="toggle">
-          <input
-            type="checkbox"
-            checked={showArchived}
-            onChange={(e) => setShowArchived(e.target.checked)}
-          />
-          Afficher les archivés
-        </label>
+        <div className="patients-header-controls">
+          <div className="seg-control" role="group" aria-label="Tri des patients">
+            {PATIENT_SORT_OPTIONS.map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                className={`seg-option${sort === mode ? ' seg-active' : ''}`}
+                aria-pressed={sort === mode}
+                onClick={() => changeSort(mode)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={(e) => setShowArchived(e.target.checked)}
+            />
+            Afficher les archivés
+          </label>
+        </div>
       </div>
 
       {actionError && <ErrorBox message={actionError} />}
@@ -254,7 +284,7 @@ export function PatientsPage() {
               {visible.map((p) => (
                 <tr key={p.id} className={p.status === 'archive' ? 'row-archived' : undefined}>
                   <td className="name-cell">
-                    {patientFullName(p)}
+                    {patientDisplayName(p, sort)}
                     {p.status === 'archive' && (
                       <span className="badge badge-archived">Archivé</span>
                     )}

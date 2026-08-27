@@ -43,8 +43,34 @@ export function sortPatientsByName(patients: Patient[]): Patient[] {
   );
 }
 
-/** Palette sort modes: family name, first name, or most-frequent-first. */
+/** Patient sort modes: family name, first name, or most-frequent-first. */
 export type PatientSort = 'nom' | 'prenom' | 'freq';
+
+export const PATIENT_SORT_OPTIONS: readonly [PatientSort, string][] = [
+  ['nom', 'Nom'],
+  ['prenom', 'Pré.'],
+  ['freq', 'Fréq.'],
+];
+
+// One shared preference for every patient list (palette and Patients page).
+const PATIENT_SORT_KEY = 'horaire.paletteSort';
+
+export function loadPatientSort(): PatientSort {
+  try {
+    const v = localStorage.getItem(PATIENT_SORT_KEY);
+    return v === 'prenom' || v === 'freq' ? v : 'nom';
+  } catch {
+    return 'nom';
+  }
+}
+
+export function savePatientSort(mode: PatientSort) {
+  try {
+    localStorage.setItem(PATIENT_SORT_KEY, mode);
+  } catch {
+    // local storage unavailable — preference not persisted
+  }
+}
 
 /** Treatments per week, for frequency ordering (3:1 → 3, 1:2 → 0.5). */
 export function treatmentsPerWeek(f: Frequency): number {

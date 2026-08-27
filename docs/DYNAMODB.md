@@ -127,3 +127,31 @@ The commands you'll see, in decreasing frequency:
 
 There is deliberately no `ScanCommand` anywhere: if a new feature seems to need one, it needs
 a new key pattern or GSI instead.
+
+## Versus PostgreSQL and MongoDB
+
+They are NOT functionally equivalent, and "schemaless" is a red herring: MongoDB is
+schemaless *and* supports rich ad-hoc queries on any field; DynamoDB's defining constraint is
+its **query model** (keys only), not its lack of schema. The real axis is *query flexibility
+vs operational model*.
+
+| | DynamoDB | PostgreSQL | MongoDB |
+|---|---|---|---|
+| **Query flexibility** | Keys only — access patterns designed up front; new question may mean new GSI | Anything: joins, aggregates, ad-hoc `WHERE`, full SQL | Rich ad-hoc queries + aggregation pipeline on any field; secondary indexes at will |
+| **Schema** | Schemaless beyond keys | Enforced schema, migrations | Schemaless (optional validation) |
+| **Transactions / integrity** | Limited (TransactWrite ≤ 100 items); no FKs, no constraints | Full ACID, foreign keys, constraints, triggers | Multi-document ACID since 4.0, weaker ecosystem habits around it |
+| **Serverless fit** | Native: pay-per-request, zero idle cost, no connections, IAM auth | Needs a running server (RDS ≈ $15+/mo idle) or serverless variants (Aurora Serverless ≈ $40+/mo floor; Neon/Supabase = third party); connection pooling pain with Lambda | Atlas Serverless exists (third party); classic Mongo needs a running cluster |
+| **Ops burden** | None: no patching, no capacity, no vacuum | Real: version upgrades, connection limits, tuning (managed RDS reduces, not removes) | Real, or outsourced to Atlas |
+| **Latency at our scale** | Single-digit ms per key op, flat forever | Comparable once connected; connection setup hurts cold Lambdas | Comparable via driver |
+| **Scaling story** | Automatic, effectively unlimited, no re-architecture | Vertical first; serious horizontal scale is work | Horizontal via sharding, operationally involved |
+| **Cost at THIS app's size** | ~$0/month | ~$15–40/month floor | ~$0 (Atlas free tier) to ~$10+/month |
+| **Analytics / reporting** | Poor — export to S3/Athena for anything aggregate | Excellent, it's the reference | Good (aggregation pipeline) |
+| **Lock-in** | High: AWS-only, query model doesn't port | Low: runs anywhere, SQL is universal | Medium: runs anywhere, Mongo-specific API |
+
+Why DynamoDB won *here*: the access patterns are few, known, and stable (a schedule grid, a
+16-patient roster, an audit trail); traffic is tiny and bursty (perfect for pay-per-request);
+there is no ops staff; and Lambda + IAM + KMS integration is native. The classic reasons to
+prefer PostgreSQL — ad-hoc queries, reporting, relational integrity, portability — barely
+apply to a 3-user scheduling tool. If this app ever grew real reporting needs ("attendance
+rates by quarter"), the honest move is exporting to something query-flexible rather than
+bending DynamoDB into analytics.

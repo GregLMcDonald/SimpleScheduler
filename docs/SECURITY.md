@@ -36,6 +36,11 @@ Une requête non authentifiée sur `/api/*` traverse CloudFront → API Gateway 
 Lambda qui rejette le jeton). Un « joker » qui arrose l'API paie donc nos factures :
 
 - Plafond imposé par le throttling : 10 req/s soutenues ≈ 26 M requêtes/mois, pire cas.
+  Mécanique : token bucket (rafale 20, recharge 10/s) — **aucune file d'attente**, l'excédent
+  reçoit un 429 immédiat d'API Gateway (la Lambda n'est ni exécutée ni facturée). Le seau est
+  PARTAGÉ entre tous les clients : pendant une attaque, les utilisateurs légitimes mangent
+  aussi des 429 — le throttle protège la facture, pas la disponibilité (c'est le rôle du
+  rate-limit par IP du WAF, palier 2).
 - Pire cas mensuel ≈ API GW ~26 $ + Lambda ~8 $ + CloudFront ~25 $ ≈ **~60 $/mois**,
   soit ~2 $/jour. Désagréable, pas catastrophique — et visible immédiatement avec une alerte
   de facturation. C'est le plafond, pas l'attente.

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/client';
-import { Modal } from '../components/Modal';
+import { useAuth } from '../auth/AuthContext';
+import { ArchiveDialog } from '../components/ArchiveDialog';
 import { ErrorBox, Loading } from '../components/Feedback';
 import {
+  addDays,
   formatDdMm,
   formatShortDate,
   formatShortDayMonth,
@@ -11,8 +13,8 @@ import {
   weekLabel,
   weekdaysOf,
 } from '../lib/dates';
+import { loadPref, savePref } from '../lib/prefs';
 import {
-  formatFrequencyInterval,
   formatFrequencyRatio,
   loadPatientSort,
   PATIENT_SORT_OPTIONS,
@@ -22,7 +24,14 @@ import {
   sortPatients,
   type PatientSort,
 } from '../lib/patients';
-import type { Holiday, Patient, SlotAssignment, SlotId, WeekInfo } from '../types';
+import type {
+  ArchiveReasonCode,
+  Holiday,
+  Patient,
+  SlotAssignment,
+  SlotId,
+  WeekInfo,
+} from '../types';
 
 const SLOT_IDS: SlotId[] = ['R1', 'R2', 'DEP']; // row order: R1, R2, DEP
 
@@ -42,24 +51,13 @@ function splitKey(key: string): { date: string; slot: SlotId } {
   return { date, slot: slot as SlotId };
 }
 
-// Frequency representation in the palette: "X:Y" or interval in days
-type FreqMode = 'ratio' | 'interval';
-const FREQ_MODE_KEY = 'horaire.freqMode';
+// Number of week grids displayed (per-user preference)
+const WEEKS_SHOWN_PREF = 'weeksShown';
+const WEEKS_SHOWN_OPTIONS = [1, 2, 3, 4] as const;
 
-function loadFreqMode(): FreqMode {
-  try {
-    return localStorage.getItem(FREQ_MODE_KEY) === 'interval' ? 'interval' : 'ratio';
-  } catch {
-    return 'ratio';
-  }
-}
-
-function saveFreqMode(mode: FreqMode) {
-  try {
-    localStorage.setItem(FREQ_MODE_KEY, mode);
-  } catch {
-    // local storage unavailable — preference not persisted
-  }
+function parseWeeksShown(v: string | null): number {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= 4 ? n : 1;
 }
 
 
@@ -86,6 +84,7 @@ interface PendingDrag {
 
 export function SchedulePage() {
   const api = useApi();
+  const { sub } = useAuth();
   const [monday, setMonday] = useState<Date>(() => mondayOf(new Date()));
   const [slots, setSlots] = useState<SlotAssignment[]>([]);
   const [holidays, setHolidays] = useState<Holiday[]>([]);
@@ -96,19 +95,26 @@ export function SchedulePage() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // Palette: frequency representation + sort order + help
-  const [freqMode, setFreqMode] = useState<FreqMode>(loadFreqMode);
-  const [paletteSort, setPaletteSort] = useState<PatientSort>(loadPatientSort);
-  const [freqHelpOpen, setFreqHelpOpen] = useState(false);
+  // Palette sort order + number of visible week grids (per-user preferences)
+  const [paletteSort, setPaletteSort] = useState<PatientSort>(() => loadPatientSort(sub));
+  const [weeksShown, setWeeksShown] = useState<number>(() =>
+    parseWeeksShown(loadPref(sub, WEEKS_SHOWN_PREF)),
+  );
 
   function changePaletteSort(mode: PatientSort) {
     setPaletteSort(mode);
-    savePatientSort(mode);
+    savePatientSort(sub, mode);
+  }
+
+  function changeWeeksShown(n: number) {
+    setWeeksShown(n);
+    savePref(sub, WEEKS_SHOWN_PREF, String(n));
   }
 
   // Archive from the palette: confirmation target + in-flight flag
   const [archiveFor, setArchiveFor] = useState<Patient | null>(null);
   const [archiving, setArchiving] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
 
   // Touch selection (empty slot OR patient card), "Retirer" menu on an assigned slot
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
@@ -124,20 +130,25 @@ export function SchedulePage() {
   const pointerPos = useRef({ x: 0, y: 0 });
   const autoScrollRaf = useRef<number | null>(null);
 
-  // Doctor of the week
-  const [editingDoctor, setEditingDoctor] = useState(false);
+  // Doctor of the week — editable per visible grid (keyed by that week's Monday)
+  const [editingDoctorWeek, setEditingDoctorWeek] = useState<string | null>(null);
   const [doctorDraft, setDoctorDraft] = useState('');
   const cancelDoctorEdit = useRef(false);
 
-  const days = useMemo(() => weekdaysOf(monday), [monday]);
-  const fromIso = toIsoDate(days[0]);
-  const toIso = toIsoDate(days[4]);
+  // Visible weeks: `monday` is the FIRST displayed week; navigation shifts it.
+  const weekMondays = useMemo(
+    () => Array.from({ length: weeksShown }, (_, i) => addDays(monday, i * 7)),
+    [monday, weeksShown],
+  );
+  const fromIso = toIsoDate(monday);
+  const toIso = toIsoDate(addDays(monday, (weeksShown - 1) * 7 + 4));
   const todayIso = toIsoDate(new Date());
 
-  // Visible week, readable from async callbacks: a schedule response for a week
+  // Visible range, readable from async callbacks: a schedule response for a range
   // the user has already left must be dropped, never applied.
-  const fromIsoRef = useRef(fromIso);
-  fromIsoRef.current = fromIso;
+  const rangeKey = `${fromIso}|${toIso}`;
+  const rangeKeyRef = useRef(rangeKey);
+  rangeKeyRef.current = rangeKey;
 
   // The patient list is fetched once on mount (it is slow: KMS decrypts +
   // per-patient queries). Week navigation only refetches the schedule; if the
@@ -147,7 +158,7 @@ export function SchedulePage() {
   const loadSchedule = useCallback(
     async (from: string, to: string) => {
       const schedule = await api.getSchedule(from, to);
-      if (fromIsoRef.current !== from) return; // user navigated away: stale response
+      if (rangeKeyRef.current !== `${from}|${to}`) return; // user navigated away: stale response
       setSlots(schedule.slots);
       setHolidays(schedule.holidays);
       setWeeks(schedule.weeks ?? []);
@@ -200,7 +211,7 @@ export function SchedulePage() {
     setSelectedSlot(null);
     setSelectedPatient(null);
     setAssignedMenu(null);
-    setEditingDoctor(false);
+    setEditingDoctorWeek(null);
     void load();
   }, [load]);
 
@@ -259,7 +270,17 @@ export function SchedulePage() {
     return map;
   }, [holidays]);
 
-  const doctor = weeks.find((w) => w.weekStart === fromIso)?.doctor ?? '';
+  const doctorFor = (weekIso: string) => weeks.find((w) => w.weekStart === weekIso)?.doctor ?? '';
+
+  // Patient whose existing assignments are highlighted in the visible grids:
+  // the tapped palette card, or the patient being dragged.
+  const highlightId =
+    selectedPatient ??
+    (drag?.source.kind === 'palette'
+      ? drag.source.patientId
+      : drag?.source.kind === 'slot'
+        ? drag.source.assignment.patientId
+        : null);
 
   function clearSelection() {
     setSelectedSlot(null);
@@ -534,66 +555,52 @@ export function SchedulePage() {
     }
   }
 
-  // --- Palette: frequency representation toggle ---
-
-  function changeFreqMode(mode: FreqMode) {
-    setFreqMode(mode);
-    saveFreqMode(mode);
-  }
-
-  const formatPaletteFrequency = freqMode === 'interval' ? formatFrequencyInterval : formatFrequencyRatio;
-
-  // Both treatment-date columns follow the toggle: dates (DD/MM) in ratio mode,
-  // signed relative days in interval mode ("-3" = 3 days ago, "0" = today,
-  // "+2" = in 2 days) — comparable to the interval, and compact enough for
-  // narrow columns on small screens.
+  // Frequency representation is fixed to "X:Y" (CONTRACT.md); the former
+  // interval-in-days formatters remain in lib/patients.ts, unused.
   function formatTreatmentDate(iso: string | null): string {
-    if (!iso) return '—';
-    if (freqMode === 'ratio') return formatDdMm(iso);
-    const days = Math.round((new Date(`${iso}T12:00:00`).getTime() - Date.now()) / 86_400_000);
-    return days > 0 ? `+${days}` : String(days);
+    return iso ? formatDdMm(iso) : '—';
   }
 
   // --- Archive from the palette ---
 
-  async function confirmArchive() {
+  async function confirmArchive(body: { reasons: ArchiveReasonCode[]; otherText?: string }) {
     if (!archiveFor) return;
     setArchiving(true);
-    setActionError(null);
+    setArchiveError(null);
     try {
-      const archived = await api.archivePatient(archiveFor.id);
+      const archived = await api.archivePatient(archiveFor.id, body);
       setArchiveFor(null);
       // The endpoint returns the updated patient: merge it directly, no refetch
       setPatients((ps) => ps.map((p) => (p.id === archived.id ? archived : p)));
     } catch (err) {
-      setActionError(errMessage(err));
+      setArchiveError(errMessage(err));
     } finally {
       setArchiving(false);
     }
   }
 
-  // --- Doctor of the week ---
+  // --- Doctor of the week (one editor per visible grid) ---
 
-  function startDoctorEdit() {
+  function startDoctorEdit(weekIso: string) {
     cancelDoctorEdit.current = false;
-    setDoctorDraft(doctor);
-    setEditingDoctor(true);
+    setDoctorDraft(doctorFor(weekIso));
+    setEditingDoctorWeek(weekIso);
   }
 
-  async function saveDoctor() {
-    setEditingDoctor(false);
+  async function saveDoctor(weekIso: string) {
+    setEditingDoctorWeek(null);
     if (cancelDoctorEdit.current) {
       cancelDoctorEdit.current = false;
       return;
     }
     const value = doctorDraft.trim();
-    if (value === doctor) return;
+    if (value === doctorFor(weekIso)) return;
     setActionError(null);
     try {
-      await api.putWeek({ weekStart: fromIso, doctor: value });
+      await api.putWeek({ weekStart: weekIso, doctor: value });
       setWeeks((ws) => [
-        ...ws.filter((w) => w.weekStart !== fromIso),
-        { weekStart: fromIso, doctor: value },
+        ...ws.filter((w) => w.weekStart !== weekIso),
+        { weekStart: weekIso, doctor: value },
       ]);
     } catch (err) {
       setActionError(errMessage(err));
@@ -604,34 +611,49 @@ export function SchedulePage() {
     <div>
       <div className="page-header">
         <h1>Horaire</h1>
-        <div className="week-nav">
-          <button
-            type="button"
-            className="btn btn-secondary btn-round"
-            aria-label="Semaine précédente"
-            onClick={() =>
-              setMonday((m) => mondayOf(new Date(m.getFullYear(), m.getMonth(), m.getDate() - 7)))
-            }
-          >
-            ‹
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setMonday(mondayOf(new Date()))}
-          >
-            Aujourd’hui
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-round"
-            aria-label="Semaine suivante"
-            onClick={() =>
-              setMonday((m) => mondayOf(new Date(m.getFullYear(), m.getMonth(), m.getDate() + 7)))
-            }
-          >
-            ›
-          </button>
+        <div className="week-controls">
+          <div className="week-nav">
+            <button
+              type="button"
+              className="btn btn-secondary btn-round"
+              aria-label="Semaine précédente"
+              onClick={() =>
+                setMonday((m) => mondayOf(new Date(m.getFullYear(), m.getMonth(), m.getDate() - 7)))
+              }
+            >
+              ‹
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setMonday(mondayOf(new Date()))}
+            >
+              Aujourd’hui
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-round"
+              aria-label="Semaine suivante"
+              onClick={() =>
+                setMonday((m) => mondayOf(new Date(m.getFullYear(), m.getMonth(), m.getDate() + 7)))
+              }
+            >
+              ›
+            </button>
+          </div>
+          <div className="seg-control" role="group" aria-label="Nombre de semaines affichées">
+            {WEEKS_SHOWN_OPTIONS.map((n) => (
+              <button
+                key={n}
+                type="button"
+                className={`seg-option${weeksShown === n ? ' seg-active' : ''}`}
+                aria-pressed={weeksShown === n}
+                onClick={() => changeWeeksShown(n)}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -643,9 +665,15 @@ export function SchedulePage() {
         <ErrorBox message={error} onRetry={() => { setLoading(true); void load(); }} />
       ) : (
         <>
+          {weekMondays.map((weekMonday) => {
+            const weekIso = toIsoDate(weekMonday);
+            const days = weekdaysOf(weekMonday);
+            const doctor = doctorFor(weekIso);
+            return (
+          <div key={weekIso} className="week-block">
           <div className="week-bar">
-            <span className="week-label">{weekLabel(monday)}</span>
-            {editingDoctor ? (
+            <span className="week-label">{weekLabel(weekMonday)}</span>
+            {editingDoctorWeek === weekIso ? (
               <input
                 type="text"
                 className="doctor-input"
@@ -654,7 +682,7 @@ export function SchedulePage() {
                 aria-label="Médecin de la semaine"
                 autoFocus
                 onChange={(e) => setDoctorDraft(e.target.value)}
-                onBlur={() => void saveDoctor()}
+                onBlur={() => void saveDoctor(weekIso)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') e.currentTarget.blur();
                   if (e.key === 'Escape') {
@@ -667,7 +695,7 @@ export function SchedulePage() {
               <button
                 type="button"
                 className={`doctor-display${doctor ? '' : ' doctor-empty'}`}
-                onClick={startDoctorEdit}
+                onClick={() => startDoctorEdit(weekIso)}
                 title="Modifier le médecin de la semaine"
               >
                 {doctor || 'Médecin de la semaine'}
@@ -728,6 +756,9 @@ export function SchedulePage() {
                         iso === todayIso ? 'col-today' : '',
                         isDup ? 'cell-dup' : '',
                         drag?.over === key ? 'cell-dropover' : '',
+                        assignment && highlightId && assignment.patientId === highlightId
+                          ? 'cell-highlight'
+                          : '',
                       ]
                         .filter(Boolean)
                         .join(' ');
@@ -816,6 +847,9 @@ export function SchedulePage() {
               </tbody>
             </table>
           </div>
+          </div>
+            );
+          })}
 
           <section className="palette" aria-label="Patients actifs">
             <div className="palette-head">
@@ -831,34 +865,6 @@ export function SchedulePage() {
                     {label}
                   </button>
                 ))}
-              </div>
-              <div className="palette-tools">
-                <div className="seg-control" role="group" aria-label="Représentation de la fréquence">
-                  <button
-                    type="button"
-                    className={`seg-option${freqMode === 'ratio' ? ' seg-active' : ''}`}
-                    aria-pressed={freqMode === 'ratio'}
-                    onClick={() => changeFreqMode('ratio')}
-                  >
-                    X:Y
-                  </button>
-                  <button
-                    type="button"
-                    className={`seg-option${freqMode === 'interval' ? ' seg-active' : ''}`}
-                    aria-pressed={freqMode === 'interval'}
-                    onClick={() => changeFreqMode('interval')}
-                  >
-                    Jours
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  className="help-btn"
-                  aria-label="Aide sur la représentation de la fréquence"
-                  onClick={() => setFreqHelpOpen(true)}
-                >
-                  ?
-                </button>
               </div>
             </div>
             {actifPatients.length === 0 ? (
@@ -923,20 +929,23 @@ export function SchedulePage() {
                         onContextMenu={(e) => e.preventDefault()}
                       >
                         <span className="palette-name">{patientDisplayName(p, paletteSort)}</span>
+                        {p.preferences && (
+                          <span className="palette-prefs">{p.preferences}</span>
+                        )}
                         {count > 0 && (
                           <span
                             className="palette-count"
                             title={
                               count > 1
-                                ? `${count} cases attribuées cette semaine`
-                                : '1 case attribuée cette semaine'
+                                ? `${count} cases attribuées dans la période affichée`
+                                : '1 case attribuée dans la période affichée'
                             }
                           >
                             {count}
                           </span>
                         )}
                       </button>
-                      <span className="palette-freq">{formatPaletteFrequency(p.frequency)}</span>
+                      <span className="palette-freq">{formatFrequencyRatio(p.frequency)}</span>
                       <span className="palette-last">{formatTreatmentDate(p.lastTreatment)}</span>
                       <span className="palette-last">{formatTreatmentDate(p.nextTreatment)}</span>
                     </div>
@@ -946,7 +955,8 @@ export function SchedulePage() {
             )}
             <p className="palette-hint">
               Touchez une case vide puis un patient (ou l’inverse), ou maintenez une carte puis
-              glissez-la vers une case. Touchez une case attribuée pour la retirer.
+              glissez-la vers une case. Touchez une case attribuée pour la retirer. Touchez un
+              patient pour surligner ses cases dans la grille.
             </p>
           </section>
         </>
@@ -966,56 +976,17 @@ export function SchedulePage() {
         </div>
       )}
 
-      {freqHelpOpen && (
-        <Modal title="Fréquence — deux représentations" onClose={() => setFreqHelpOpen(false)}>
-          <p>
-            <strong>X:Y</strong> — X traitements par période de Y semaines.
-          </p>
-          <p>
-            <strong>Intervalle (jours)</strong> — nombre de jours entiers entre deux traitements,
-            soit floor(7 · Y / X).
-          </p>
-          <p>
-            En mode intervalle, les colonnes <strong>Dern.</strong> et <strong>Proch.</strong>{' '}
-            affichent un nombre de jours signé : -3 = il y a 3 jours, 0 = aujourd’hui,
-            +2 = dans 2 jours.
-          </p>
-          <p className="section-hint">Exemple : 3:1 → 2 ; 1:2 → 14.</p>
-          <div className="modal-actions">
-            <button type="button" className="btn btn-primary" onClick={() => setFreqHelpOpen(false)}>
-              Fermer
-            </button>
-          </div>
-        </Modal>
-      )}
-
       {archiveFor && (
-        <Modal title="Archiver le patient" onClose={() => setArchiveFor(null)}>
-          <p>
-            Archiver <strong>{patientFullName(archiveFor)}</strong> ?
-          </p>
-          <p>
-            Le patient quittera la liste des patients actifs. Il pourra être réactivé à tout
-            moment depuis la page Patients.
-          </p>
-          <div className="modal-actions">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setArchiveFor(null)}
-            >
-              Annuler
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={archiving}
-              onClick={() => void confirmArchive()}
-            >
-              {archiving ? 'Archivage…' : 'Archiver'}
-            </button>
-          </div>
-        </Modal>
+        <ArchiveDialog
+          patientName={patientFullName(archiveFor)}
+          busy={archiving}
+          error={archiveError}
+          onConfirm={(body) => void confirmArchive(body)}
+          onCancel={() => {
+            setArchiveFor(null);
+            setArchiveError(null);
+          }}
+        />
       )}
     </div>
   );

@@ -7,6 +7,8 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { useApi } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
+import { Modal } from '../components/Modal';
 import { ErrorBox, Loading } from '../components/Feedback';
 import { formatLongDate, formatShortDate } from '../lib/dates';
 import type { AppUser, Holiday } from '../types';
@@ -15,9 +17,26 @@ function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Une erreur inattendue est survenue.';
 }
 
+/** Cognito statuses in French (raw value shown as tooltip fallback). */
+const USER_STATUS_LABELS: Record<string, string> = {
+  CONFIRMED: 'Actif',
+  FORCE_CHANGE_PASSWORD: 'Invitation envoyée',
+  RESET_REQUIRED: 'Réinitialisation requise',
+  DELETED: 'Supprimé',
+};
+
+function userStatusLabel(status: string): string {
+  return USER_STATUS_LABELS[status] ?? status;
+}
+
 export function SettingsPage() {
   const api = useApi();
+  const { email: ownEmail } = useAuth();
   const [infoBlock, setInfoBlock] = useState('');
+  const [showDeletedUsers, setShowDeletedUsers] = useState(false);
+  const [deleteFor, setDeleteFor] = useState<AppUser | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [users, setUsers] = useState<AppUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -157,6 +176,21 @@ export function SettingsPage() {
     }
   }
 
+  async function confirmDeleteUser() {
+    if (!deleteFor) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await api.deleteUser(deleteFor.email);
+      setDeleteFor(null);
+      setUsers(await api.listUsers());
+    } catch (err) {
+      setDeleteError(errMessage(err));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   function initialsKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -235,14 +269,24 @@ export function SettingsPage() {
                   <th>Initiales</th>
                   <th>Statut</th>
                   <th>Créé le</th>
+                  <th className="actions-col">
+                    <span className="visually-hidden">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {users.map((u) => (
-                  <tr key={u.email}>
+                {users
+                  .filter((u) => showDeletedUsers || !u.deleted)
+                  .map((u) => (
+                  <tr
+                    key={`${u.email}-${u.deletedAt ?? 'actif'}`}
+                    className={u.deleted ? 'row-archived' : undefined}
+                  >
                     <td>{u.email}</td>
                     <td className="initials-cell">
-                      {editingInitials === u.email ? (
+                      {u.deleted ? (
+                        <span>{u.initials || '—'}</span>
+                      ) : editingInitials === u.email ? (
                         <input
                           type="text"
                           className="initials-input"
@@ -269,13 +313,43 @@ export function SettingsPage() {
                         </button>
                       )}
                     </td>
-                    <td>{u.status}</td>
-                    <td>{formatShortDate(u.createdAt.slice(0, 10))}</td>
+                    <td title={u.status}>{userStatusLabel(u.status)}</td>
+                    <td>
+                      {u.deleted
+                        ? u.deletedAt
+                          ? `Supprimé le ${formatShortDate(u.deletedAt.slice(0, 10))}`
+                          : '—'
+                        : formatShortDate(u.createdAt.slice(0, 10))}
+                    </td>
+                    <td className="actions-cell">
+                      {!u.deleted && u.email !== ownEmail && (
+                        <button
+                          type="button"
+                          className="btn-link btn-link-danger"
+                          onClick={() => {
+                            setDeleteError(null);
+                            setDeleteFor(u);
+                          }}
+                        >
+                          Supprimer
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+        )}
+        {users.some((u) => u.deleted) && (
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={showDeletedUsers}
+              onChange={(e) => setShowDeletedUsers(e.target.checked)}
+            />
+            Afficher les utilisateurs supprimés
+          </label>
         )}
 
         <form className="invite-form" onSubmit={invite}>
@@ -300,6 +374,33 @@ export function SettingsPage() {
           </p>
         )}
       </section>
+
+      {deleteFor && (
+        <Modal title="Supprimer l’utilisateur" onClose={() => setDeleteFor(null)}>
+          <p>
+            Supprimer le compte de <strong>{deleteFor.email}</strong> ?
+          </p>
+          <p>
+            Cette personne ne pourra plus se connecter. Son courriel pourra être invité de
+            nouveau plus tard, et l’historique continuera d’afficher ses initiales (ou son
+            courriel) pour les actions passées.
+          </p>
+          {deleteError && <ErrorBox message={deleteError} />}
+          <div className="modal-actions">
+            <button type="button" className="btn btn-secondary" onClick={() => setDeleteFor(null)}>
+              Annuler
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={deleting}
+              onClick={() => void confirmDeleteUser()}
+            >
+              {deleting ? 'Suppression…' : 'Supprimer'}
+            </button>
+          </div>
+        </Modal>
+      )}
 
       <section className="settings-section">
         <h2>Jours fériés</h2>

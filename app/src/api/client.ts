@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import type {
   AppUser,
+  ArchiveReasonCode,
   AuditDayResponse,
   AuditEntry,
   AuditResponse,
@@ -32,6 +33,7 @@ export interface Api {
     lastName: string;
     fileNumber: string;
     frequency: Frequency;
+    preferences?: string;
   }): Promise<Patient>;
   updatePatient(
     id: string,
@@ -40,9 +42,13 @@ export interface Api {
       lastName: string;
       fileNumber: string;
       frequency: Frequency;
+      preferences: string;
     }>,
   ): Promise<Patient>;
-  archivePatient(id: string): Promise<Patient>;
+  archivePatient(
+    id: string,
+    body: { reasons: ArchiveReasonCode[]; otherText?: string },
+  ): Promise<Patient>;
   reactivatePatient(id: string): Promise<Patient>;
   purgePatient(id: string): Promise<{ ok: true }>;
   patientHistory(id: string): Promise<SlotAssignment[]>;
@@ -61,11 +67,29 @@ export interface Api {
   deleteHoliday(body: { date: string }): Promise<{ ok: true }>;
   getSettings(): Promise<Settings>;
   putSettings(body: { infoBlock: string }): Promise<Settings>;
-  getAudit(limit?: number, cursor?: string | null): Promise<AuditResponse>;
-  getAuditByDate(date: string): Promise<AuditDayResponse>;
+  getAudit(
+    limit?: number,
+    cursor?: string | null,
+    filters?: AuditFilters,
+  ): Promise<AuditResponse>;
+  getAuditByDate(date: string, filters?: AuditFilters): Promise<AuditDayResponse>;
   listUsers(): Promise<AppUser[]>;
   inviteUser(email: string): Promise<{ ok: true }>;
+  deleteUser(email: string): Promise<{ ok: true }>;
   putUserInitials(body: { email: string; initials: string }): Promise<AppUser>;
+}
+
+export interface AuditFilters {
+  entityType?: AuditEntry['entityType'];
+  actor?: string;
+}
+
+function filterQuery(filters?: AuditFilters): string {
+  if (!filters) return '';
+  const parts: string[] = [];
+  if (filters.entityType) parts.push(`entityType=${encodeURIComponent(filters.entityType)}`);
+  if (filters.actor) parts.push(`actor=${encodeURIComponent(filters.actor)}`);
+  return parts.length > 0 ? `&${parts.join('&')}` : '';
 }
 
 /** API client — attaches the identity token; signs out on 401. */
@@ -113,7 +137,8 @@ export function useApi(): Api {
       createPatient: (body) => request('/patients', { method: 'POST', body: json(body) }),
       updatePatient: (id, body) =>
         request(`/patients/${id}`, { method: 'PUT', body: json(body) }),
-      archivePatient: (id) => request(`/patients/${id}/archive`, { method: 'POST' }),
+      archivePatient: (id, body) =>
+        request(`/patients/${id}/archive`, { method: 'POST', body: json(body) }),
       reactivatePatient: (id) => request(`/patients/${id}/reactivate`, { method: 'POST' }),
       purgePatient: (id) => request(`/patients/${id}/purge`, { method: 'POST' }),
       patientHistory: (id) => request(`/patients/${id}/history`),
@@ -127,11 +152,15 @@ export function useApi(): Api {
       deleteHoliday: (body) => request('/holidays', { method: 'DELETE', body: json(body) }),
       getSettings: () => request('/settings'),
       putSettings: (body) => request('/settings', { method: 'PUT', body: json(body) }),
-      getAudit: (limit = 50, cursor) =>
-        request(`/audit?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`),
-      getAuditByDate: (date) => request(`/audit?date=${encodeURIComponent(date)}`),
+      getAudit: (limit = 50, cursor, filters) =>
+        request(
+          `/audit?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}${filterQuery(filters)}`,
+        ),
+      getAuditByDate: (date, filters) =>
+        request(`/audit?date=${encodeURIComponent(date)}${filterQuery(filters)}`),
       listUsers: () => request('/users'),
       inviteUser: (email) => request('/users/invite', { method: 'POST', body: json({ email }) }),
+      deleteUser: (email) => request('/users/delete', { method: 'POST', body: json({ email }) }),
       putUserInitials: (body) => request('/users/initials', { method: 'PUT', body: json(body) }),
     };
     return api;

@@ -39,6 +39,7 @@ data "aws_iam_policy_document" "api" {
       "dynamodb:PutItem",
       "dynamodb:UpdateItem",
       "dynamodb:DeleteItem",
+      "dynamodb:BatchWriteItem",
       "dynamodb:Query",
     ]
     resources = [
@@ -62,6 +63,7 @@ data "aws_iam_policy_document" "api" {
     effect = "Allow"
     actions = [
       "cognito-idp:AdminCreateUser",
+      "cognito-idp:AdminDeleteUser",
       "cognito-idp:ListUsers",
     ]
     resources = [aws_cognito_user_pool.main.arn]

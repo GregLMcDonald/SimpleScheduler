@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import {
   AdminCreateUserCommand,
+  AdminDeleteUserCommand,
   CognitoIdentityProviderClient,
   ListUsersCommand,
   UsernameExistsException,
@@ -12,6 +14,7 @@ import {
   DeleteCommand,
   GetCommand,
   PutCommand,
+  QueryCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { ddb, TABLE } from '../db';
 import { writeAudit } from '../audit';
@@ -27,6 +30,37 @@ interface UserProfileItem {
   pk: string;
   sk: string;
   initials?: string;
+}
+
+// Soft-delete tombstone: the Cognito account is gone (email freed for re-invitation)
+// but history actor emails must still resolve to a label (CONTRACT.md).
+interface UserTombstoneItem {
+  pk: string; // USERDEL#<uuid>
+  sk: 'META';
+  gsi1pk: 'USERDEL';
+  gsi1sk: string; // <deletedAt>#<uuid> — chronological listing
+  archivedEmail: string;
+  initials: string;
+  deletedAt: string;
+}
+
+async function listTombstones(): Promise<UserTombstoneItem[]> {
+  const items: UserTombstoneItem[] = [];
+  let lastKey: Record<string, unknown> | undefined;
+  do {
+    const out = await ddb.send(
+      new QueryCommand({
+        TableName: TABLE,
+        IndexName: 'gsi1',
+        KeyConditionExpression: 'gsi1pk = :pk',
+        ExpressionAttributeValues: { ':pk': 'USERDEL' },
+        ExclusiveStartKey: lastKey,
+      }),
+    );
+    items.push(...((out.Items ?? []) as UserTombstoneItem[]));
+    lastKey = out.LastEvaluatedKey;
+  } while (lastKey);
+  return items;
 }
 
 function toAppUser(u: UserType, initials = ''): AppUser {
@@ -86,15 +120,26 @@ async function getInitialsMap(emails: string[]): Promise<Map<string, string>> {
 
 export const users = new Hono<AppEnv>();
 
-// GET /api/users — initials merged from the USER# items ("" when missing)
+// GET /api/users — active users (initials merged from the USER# items, "" when missing)
+// followed by soft-deleted tombstones flagged deleted: true.
 users.get('/', async (c) => {
-  const cognitoUsers = await listCognitoUsers();
+  const [cognitoUsers, tombstones] = await Promise.all([listCognitoUsers(), listTombstones()]);
   const base = cognitoUsers.map((u) => toAppUser(u));
   const initialsMap = await getInitialsMap(base.map((u) => u.email));
   const result: AppUser[] = base.map((u) => ({
     ...u,
     initials: initialsMap.get(u.email) ?? '',
   }));
+  for (const t of tombstones) {
+    result.push({
+      email: t.archivedEmail,
+      status: 'DELETED',
+      createdAt: '',
+      initials: t.initials,
+      deleted: true,
+      deletedAt: t.deletedAt,
+    });
+  }
   return c.json(result);
 });
 
@@ -136,6 +181,66 @@ users.post('/invite', async (c) => {
     entityId: sub,
     summary: 'Utilisateur invité',
     detail: `Invitation envoyée à ${email}`,
+  });
+
+  return c.json({ ok: true });
+});
+
+// POST /api/users/delete — {email} in the body (not URL). Soft delete: writes a
+// USERDEL# tombstone, removes the USER# profile item, then deletes the Cognito account
+// (freeing the email for a future re-invitation). Tombstone is written FIRST so a crash
+// leaves an active user with a stray tombstone rather than a deleted user with no label.
+users.post('/delete', async (c) => {
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body.email !== 'string' || !EMAIL_RE.test(body.email.trim())) {
+    return c.json({ error: 'Adresse courriel invalide' }, 400);
+  }
+  const email = body.email.trim().toLowerCase();
+  if (c.get('actor').toLowerCase() === email) {
+    return c.json({ error: 'Impossible de supprimer votre propre compte' }, 403);
+  }
+
+  const cognitoUsers = await listCognitoUsers();
+  const target = cognitoUsers
+    .map((u) => ({ u, appUser: toAppUser(u) }))
+    .find(({ appUser }) => appUser.email.toLowerCase() === email);
+  if (!target) return c.json({ error: 'Utilisateur introuvable' }, 404);
+
+  const initialsMap = await getInitialsMap([target.appUser.email]);
+  const now = new Date().toISOString();
+  const uuid = randomUUID();
+  const tombstone: UserTombstoneItem = {
+    pk: `USERDEL#${uuid}`,
+    sk: 'META',
+    gsi1pk: 'USERDEL',
+    gsi1sk: `${now}#${uuid}`,
+    archivedEmail: target.appUser.email,
+    initials: initialsMap.get(target.appUser.email) ?? '',
+    deletedAt: now,
+  };
+  await ddb.send(new PutCommand({ TableName: TABLE, Item: tombstone }));
+  await ddb.send(
+    new DeleteCommand({
+      TableName: TABLE,
+      Key: { pk: `USER#${target.appUser.email}`, sk: 'META' },
+    }),
+  );
+  await cognito.send(
+    new AdminDeleteUserCommand({
+      UserPoolId: process.env.USER_POOL_ID!,
+      Username: target.u.Username!,
+    }),
+  );
+
+  const sub = target.u.Attributes?.find((a) => a.Name === 'sub')?.Value ?? 'inconnu';
+  await writeAudit({
+    actor: c.get('actor'),
+    action: 'user.delete',
+    entityType: 'user',
+    entityKey: sub,
+    entityId: sub,
+    summary: 'Utilisateur supprimé',
+    detail: `Suppression de ${target.appUser.email}`,
   });
 
   return c.json({ ok: true });

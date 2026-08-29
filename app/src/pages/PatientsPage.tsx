@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { useApi } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
+import { ArchiveDialog } from '../components/ArchiveDialog';
 import { Modal } from '../components/Modal';
 import { ErrorBox, Loading } from '../components/Feedback';
-import { formatDateTime, formatLongDate } from '../lib/dates';
+import { formatDateTime, formatLongDate, parseIsoDate, toIsoDate } from '../lib/dates';
 import {
   formatFrequencyRatio,
   loadPatientSort,
@@ -14,7 +17,14 @@ import {
   type PatientSort,
 } from '../lib/patients';
 import { actorLabel, initialsByEmail } from '../lib/users';
-import type { AppUser, AuditEntry, Patient, SlotAssignment } from '../types';
+import type {
+  AppUser,
+  ArchiveReasonCode,
+  AuditEntry,
+  Patient,
+  SlotAssignment,
+  SlotId,
+} from '../types';
 
 const AUDIT_ACTION_LABELS: Record<string, string> = {
   'patient.create': 'Créé',
@@ -35,6 +45,11 @@ interface FormState {
   fileNumber: string;
   times: string;
   perWeeks: string;
+  preferences: string;
+  // Optional first assignment (creation only) so lastTreatment is meaningful
+  // from the start; the SPA chains POST /patients + PUT /schedule/slot.
+  firstDate: string; // '' = none
+  firstSlot: SlotId | '';
 }
 
 const EMPTY_FORM: FormState = {
@@ -44,7 +59,21 @@ const EMPTY_FORM: FormState = {
   fileNumber: '',
   times: '3',
   perWeeks: '1',
+  preferences: '',
+  firstDate: '',
+  firstSlot: '',
 };
+
+const SLOT_CHOICES: readonly [SlotId, string][] = [
+  ['R1', 'Régulier 1'],
+  ['R2', 'Régulier 2'],
+  ['DEP', 'Dépannage'],
+];
+
+function isWeekdayIso(iso: string): boolean {
+  const day = parseIsoDate(iso).getDay();
+  return day >= 1 && day <= 5;
+}
 
 type HistoryItem =
   | { kind: 'audit'; sortKey: string; entry: AuditEntry }
@@ -52,6 +81,7 @@ type HistoryItem =
 
 export function PatientsPage() {
   const api = useApi();
+  const { sub } = useAuth();
   const [patients, setPatients] = useState<Patient[]>([]);
   const [users, setUsers] = useState<AppUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -59,11 +89,11 @@ export function PatientsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
-  const [sort, setSort] = useState<PatientSort>(loadPatientSort);
+  const [sort, setSort] = useState<PatientSort>(() => loadPatientSort(sub));
 
   function changeSort(mode: PatientSort) {
     setSort(mode);
-    savePatientSort(mode);
+    savePatientSort(sub, mode);
   }
   const [form, setForm] = useState<FormState | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -73,6 +103,9 @@ export function PatientsPage() {
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [purgeFor, setPurgeFor] = useState<Patient | null>(null);
   const [purgeText, setPurgeText] = useState('');
+  const [archiveFor, setArchiveFor] = useState<Patient | null>(null);
+  const [archiving, setArchiving] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -142,6 +175,9 @@ export function PatientsPage() {
       fileNumber: p.fileNumber ?? '',
       times: String(p.frequency.times),
       perWeeks: String(p.frequency.perWeeks),
+      preferences: p.preferences ?? '',
+      firstDate: '',
+      firstSlot: '',
     });
   }
 
@@ -158,6 +194,18 @@ export function PatientsPage() {
       setFormError('Le nombre de semaines doit être d’au moins 1.');
       return;
     }
+    const isCreation = !form.id;
+    const wantsFirstSlot = isCreation && (form.firstDate !== '' || form.firstSlot !== '');
+    if (wantsFirstSlot) {
+      if (form.firstDate === '' || form.firstSlot === '') {
+        setFormError('Premier traitement : indiquez la date ET la case.');
+        return;
+      }
+      if (!isWeekdayIso(form.firstDate)) {
+        setFormError('Premier traitement : la date doit être un jour de semaine (lundi à vendredi).');
+        return;
+      }
+    }
     setFormError(null);
     setBusy(true);
     try {
@@ -166,11 +214,27 @@ export function PatientsPage() {
         lastName: form.lastName.trim(),
         fileNumber: form.fileNumber.trim(),
         frequency: { times, perWeeks },
+        preferences: form.preferences.trim(),
       };
       if (form.id) {
         await api.updatePatient(form.id, body);
       } else {
-        await api.createPatient(body);
+        const created = await api.createPatient(body);
+        if (wantsFirstSlot && form.firstSlot !== '') {
+          // Past or today → 'donne' so lastTreatment reflects it immediately.
+          const status = form.firstDate <= toIsoDate(new Date()) ? 'donne' : 'planifie';
+          try {
+            await api.putSlot({
+              date: form.firstDate,
+              slot: form.firstSlot,
+              patientId: created.id,
+              status,
+            });
+          } catch (err) {
+            // The patient IS created — report the failed assignment, don't undo.
+            setActionError(`Patient créé, mais l’attribution du premier traitement a échoué : ${errMessage(err)}`);
+          }
+        }
       }
       setForm(null);
       await load();
@@ -178,6 +242,21 @@ export function PatientsPage() {
       setFormError(errMessage(err));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function confirmArchive(body: { reasons: ArchiveReasonCode[]; otherText?: string }) {
+    if (!archiveFor) return;
+    setArchiving(true);
+    setArchiveError(null);
+    try {
+      await api.archivePatient(archiveFor.id, body);
+      setArchiveFor(null);
+      await load();
+    } catch (err) {
+      setArchiveError(errMessage(err));
+    } finally {
+      setArchiving(false);
     }
   }
 
@@ -288,6 +367,9 @@ export function PatientsPage() {
                     {p.status === 'archive' && (
                       <span className="badge badge-archived">Archivé</span>
                     )}
+                    {p.status === 'archive' && p.archiveReason && (
+                      <div className="archive-reason-note">{p.archiveReason}</div>
+                    )}
                   </td>
                   <td>{p.fileNumber}</td>
                   <td>{formatFrequencyRatio(p.frequency)}</td>
@@ -325,7 +407,8 @@ export function PatientsPage() {
                               role="menuitem"
                               onClick={() => {
                                 setMenuFor(null);
-                                void mutate(() => api.archivePatient(p.id));
+                                setArchiveError(null);
+                                setArchiveFor(p);
                               }}
                             >
                               Archiver
@@ -440,6 +523,49 @@ export function PatientsPage() {
                 <span>semaine(s)</span>
               </div>
             </div>
+            <label className="field">
+              <span>Préférences (facultatif)</span>
+              <textarea
+                value={form.preferences}
+                onChange={(e) => setForm({ ...form, preferences: e.target.value })}
+                maxLength={500}
+                rows={2}
+                placeholder="Préférences d’horaire — visibles dans la palette"
+              />
+            </label>
+            {!form.id && (
+              <fieldset className="first-slot">
+                <legend>Premier traitement (facultatif)</legend>
+                <div className="field-row">
+                  <label className="field">
+                    <span>Date</span>
+                    <input
+                      type="date"
+                      value={form.firstDate}
+                      onChange={(e) => setForm({ ...form, firstDate: e.target.value })}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Case</span>
+                    <select
+                      value={form.firstSlot}
+                      onChange={(e) => setForm({ ...form, firstSlot: e.target.value as SlotId | '' })}
+                    >
+                      <option value="">—</option>
+                      {SLOT_CHOICES.map(([id, label]) => (
+                        <option key={id} value={id}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <p className="section-hint">
+                  Une date passée est enregistrée comme traitement donné (Tx Dern.), une date
+                  future comme traitement planifié.
+                </p>
+              </fieldset>
+            )}
             <div className="modal-actions">
               <button type="button" className="btn btn-secondary" onClick={() => setForm(null)}>
                 Annuler
@@ -499,6 +625,11 @@ export function PatientsPage() {
               )}
             </ul>
           )}
+          <p className="history-more">
+            <Link to={`/historique?patient=${historyFor.id}`} onClick={() => setHistoryFor(null)}>
+              Voir dans l’historique
+            </Link>
+          </p>
         </Modal>
       )}
 
@@ -513,8 +644,10 @@ export function PatientsPage() {
             <strong>{patientFullName(purgeFor)}</strong> (dossier {purgeFor.fileNumber}).
           </p>
           <p>
-            Cette action est <strong>définitive et irréversible</strong> : le nom, le prénom et le
-            numéro de dossier seront effacés de façon permanente, y compris dans l’historique.
+            Cette action est <strong>définitive et irréversible</strong> : le nom, le prénom, le
+            numéro de dossier et toutes les notes seront effacés de façon permanente. L’historique
+            des modifications de la fiche sera supprimé; seul l’historique des traitements est
+            conservé, anonymisé.
           </p>
           <label className="field">
             <span>
@@ -541,6 +674,19 @@ export function PatientsPage() {
             </button>
           </div>
         </Modal>
+      )}
+
+      {archiveFor && (
+        <ArchiveDialog
+          patientName={patientFullName(archiveFor)}
+          busy={archiving}
+          error={archiveError}
+          onConfirm={(body) => void confirmArchive(body)}
+          onCancel={() => {
+            setArchiveFor(null);
+            setArchiveError(null);
+          }}
+        />
       )}
     </div>
   );

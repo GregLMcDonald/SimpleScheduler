@@ -52,6 +52,34 @@ export function completeNewPassword(
   });
 }
 
+/** Starts the self-service reset: Cognito emails a verification code. */
+export function forgotPassword(email: string): Promise<void> {
+  const user = new CognitoUser({ Username: email, Pool: getUserPool() });
+  return new Promise((resolve, reject) => {
+    user.forgotPassword({
+      onSuccess: () => resolve(),
+      onFailure: (err) => reject(err),
+      // Called instead of onSuccess when a delivery medium is returned.
+      inputVerificationCode: () => resolve(),
+    });
+  });
+}
+
+/** Completes the reset with the emailed code and the new password. */
+export function confirmForgotPassword(
+  email: string,
+  code: string,
+  newPassword: string,
+): Promise<void> {
+  const user = new CognitoUser({ Username: email, Pool: getUserPool() });
+  return new Promise((resolve, reject) => {
+    user.confirmPassword(code, newPassword, {
+      onSuccess: () => resolve(),
+      onFailure: (err) => reject(err),
+    });
+  });
+}
+
 /**
  * Current session of the remembered user (localStorage); the library
  * refreshes automatically with the refresh token if the token is expired.
@@ -88,6 +116,10 @@ export function frenchAuthError(err: unknown): string {
       return 'Ce compte n’est pas encore confirmé.';
     case 'InvalidPasswordException':
       return 'Le mot de passe ne respecte pas les exigences de sécurité.';
+    case 'CodeMismatchException':
+      return 'Code de réinitialisation invalide.';
+    case 'ExpiredCodeException':
+      return 'Ce code de réinitialisation est expiré. Demandez un nouveau code.';
     case 'InvalidParameterException':
       return 'Paramètres invalides. Vérifiez les champs saisis.';
     case 'LimitExceededException':

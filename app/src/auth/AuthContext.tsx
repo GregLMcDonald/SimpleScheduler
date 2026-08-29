@@ -13,6 +13,8 @@ import { getCurrentSession, getUserPool } from './cognito';
 export interface AuthContextValue {
   /** Email of the signed-in user, or null when signed out. */
   email: string | null;
+  /** Cognito sub (a UUID, not PII) of the signed-in user — namespaces localStorage prefs. */
+  sub: string | null;
   /** True until the initial session has been checked. */
   loading: boolean;
   /** Message shown on the login screen (e.g. expired session). */
@@ -38,8 +40,14 @@ function emailFromSession(session: CognitoUserSession): string {
   return (payload['email'] as string) ?? (payload['cognito:username'] as string) ?? '';
 }
 
+function subFromSession(session: CognitoUserSession): string | null {
+  const payload = session.getIdToken().payload as Record<string, unknown>;
+  return (payload['sub'] as string) ?? null;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [email, setEmail] = useState<string | null>(null);
+  const [sub, setSub] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loginMessage, setLoginMessage] = useState<string | null>(null);
 
@@ -50,6 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // missing config — nothing to do
     }
     setEmail(null);
+    setSub(null);
     setLoginMessage(message ?? null);
   }, []);
 
@@ -58,7 +67,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     getCurrentSession()
       .then((res) => {
-        if (!cancelled && res) setEmail(emailFromSession(res.session));
+        if (!cancelled && res) {
+          setEmail(emailFromSession(res.session));
+          setSub(subFromSession(res.session));
+        }
       })
       .catch(() => undefined)
       .finally(() => {
@@ -81,11 +93,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const onSignedIn = useCallback((_user: CognitoUser, session: CognitoUserSession) => {
     setLoginMessage(null);
     setEmail(emailFromSession(session));
+    setSub(subFromSession(session));
   }, []);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       email,
+      sub,
       loading,
       loginMessage,
       clearLoginMessage: () => setLoginMessage(null),
@@ -93,7 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       onSignedIn,
       signOut,
     }),
-    [email, loading, loginMessage, getIdToken, onSignedIn, signOut],
+    [email, sub, loading, loginMessage, getIdToken, onSignedIn, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

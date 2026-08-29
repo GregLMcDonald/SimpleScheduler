@@ -68,6 +68,7 @@ const NO_AUTH_CASES = [
   ['GET', '/api/audit'],
   ['GET', '/api/users'],
   ['POST', '/api/users/invite', { email: 'evil@example.com' }],
+  ['POST', '/api/users/delete', { email: 'evil@example.com' }],
   ['PUT', '/api/users/initials', { email: 'x@example.com', initials: 'XX' }],
   ['PUT', '/api/weeks', { weekStart: '2026-01-05', doctor: 'x' }],
 ];

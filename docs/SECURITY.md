@@ -1,18 +1,36 @@
 # SECURITY — current posture, risks, and tiered improvements
 
-Last updated: 2026-08-27.
+Last updated: 2026-08-29.
 
 ## Patient PII: leak protections and Law 25 posture
 
-The only personal information in the system: patient first/last name, hospital file number,
-treatment frequency, and schedule/attendance history. Everything below exists to keep those
+The personal information in the system: patient first/last name, hospital file number,
+treatment frequency, schedule/attendance history, and two bounded free-text fields
+(scheduling preferences, archive motif — see below). Everything here exists to keep those
 from leaking, and maps onto Québec's Law 25 principles where noted.
 
 ### Minimize what exists (necessity principle)
 
-- **No clinical data, by design**: no diagnosis, no birthdate, no contact info. The free-text
-  note field was removed from the UI. A dataset that never contained sensitive detail
-  cannot leak it.
+- **No clinical data, by design**: no diagnosis, no birthdate, no contact info.
+- **Free-text fields — the 2026-08 posture change.** The original plan admitted no free
+  text at all (the note field was removed from the UI so a dataset that never contained
+  sensitive detail could not leak it). Clinical practice pushed back: physicians need a
+  per-patient "Préférences" field (scheduling logistics shown in the palette) and a
+  required "motif d'archivage" (why treatment ended) to manage treatment and use slots
+  efficiently. These were added deliberately, with the risk bounded rather than avoided:
+  - Both fields are **KMS-encrypted at the application layer** before DynamoDB (inside the
+    same `enc` blob as the names / `encDetail` on audit entries) — never stored, logged,
+    or indexed in cleartext, never in URLs, and capped at 500 characters.
+  - The UI frames them as **logistics, not clinical notes**; physicians remain responsible
+    for what they type, exactly as with the paper schedule today.
+  - The **redaction policy is what keeps this Law 25-sound**: purging a patient nulls every
+    free-form note — the encrypted blob is removed, the patient's attribute-change audit
+    history is hard-deleted, and appointment-history details are stripped. Whatever a
+    physician typed is erasable on request, completely and irreversibly (modulo the ≤ 35-day
+    PITR backup window noted below).
+  - Residual risk accepted: an authenticated physician could type something more sensitive
+    than intended. The mitigation is scope (3 known users), encryption at rest, and full
+    erasability — judged reasonable against the clinical benefit.
 - **Identifiers are opaque**: patient IDs are random UUIDs; audit entries reference patients
   by UUID only. The subdomain name is deliberately bland (no treatment type in URLs that end
   up printed, faxed, or in browser history).
@@ -51,8 +69,10 @@ from leaking, and maps onto Québec's Law 25 principles where noted.
   error responses echo no patient fields; CloudWatch retention is 30 days.
 - **Never in audit summaries** — summaries are PII-free by construction ("Patient modifié");
   the human-readable diff lives only in the KMS-encrypted detail.
-- **Never in email** — Cognito invitations contain only a temp password; alarms carry metrics.
-- **Not in the browser** — localStorage holds display preferences only, never patient data.
+- **Never in email** — Cognito invitations contain only a temp password, password-reset
+  emails only a verification code; alarms carry metrics.
+- **Not in the browser** — localStorage holds display preferences only (namespaced per user
+  by Cognito sub, a UUID), never patient data.
 
 ### Control who sees it (and prove who saw what)
 
@@ -63,10 +83,14 @@ from leaking, and maps onto Québec's Law 25 principles where noted.
 
 ### Right to erasure (Law 25 droit à l'effacement)
 
-- **Irreversible purge**: name, file number, and note removed; every PII-bearing audit detail
-  for that patient swept; a final PII-free audit entry records the act, its author, and the
-  date. Schedule history survives only as anonymized slot occupancy ("Supprimé le <date>").
-  Type-to-confirm in the UI. This is the mechanism an erasure request would use.
+- **Irreversible purge** (strengthened 2026-08): the encrypted blob is removed — name, file
+  number, preferences, and archive motif all go with it; the patient's attribute-change
+  audit entries (create/update/archive history, motifs included) are **hard-deleted**, not
+  just redacted; appointment-history audit entries keep only their PII-free summaries; a
+  final PII-free audit entry records the act, its author, and the date. Schedule history
+  survives only as anonymized slot occupancy ("Supprimé le <date>"). Type-to-confirm in the
+  UI. This is the mechanism an erasure request would use. Residual window: DynamoDB PITR
+  backups retain the pre-purge ciphertext for up to 35 days.
 
 ### Data residency
 
@@ -91,7 +115,10 @@ from leaking, and maps onto Québec's Law 25 principles where noted.
   only accepts HTTPS by construction; the API origin is called https-only.
 - **Auth**: Cognito SRP (the password never travels in cleartext, even under TLS);
   closed sign-up (invitation only); passwords ≥ 12 characters;
-  `prevent_user_existence_errors` (the login API does not reveal whether an email exists).
+  `prevent_user_existence_errors` (the login API does not reveal whether an email exists —
+  the self-service password reset shows the same neutral confirmation either way).
+  User deletion removes the Cognito account immediately (no further logins) and keeps only
+  a tombstone (email, initials, deletion date) so history labels still resolve.
 - **Cognito's built-in brute-force lockout**: after ~5 consecutive failures, exponential
   delays (doubling on each failure, capped at ~15 min). Important details:
   - The key is **the account (username), not the source IP**. A distributed attack against one
@@ -111,7 +138,8 @@ from leaking, and maps onto Québec's Law 25 principles where noted.
 - **Data**: PII encrypted at the application layer (KMS) before DynamoDB; PII never in URLs
   or logs; table encrypted (CMK); PITR enabled; audit log; irreversible purge.
 - **IAM**: least-privilege Lambda role (enumerated DynamoDB actions on the table,
-  KMS Encrypt/Decrypt on the key, 2 Cognito actions on the pool).
+  KMS Encrypt/Decrypt on the key, 3 Cognito actions on the pool:
+  AdminCreateUser, AdminDeleteUser, ListUsers).
 
 ## The real cost vector: junk traffic to /api/*
 

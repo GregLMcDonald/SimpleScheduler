@@ -1,5 +1,6 @@
 export type Frequency = { times: number; perWeeks: number };
 export type PatientStatus = 'actif' | 'archive' | 'supprime';
+export type ArchiveReasonCode = 'abandon_tx' | 'cessation_md' | 'autre';
 
 export interface Patient {
   id: string;
@@ -7,6 +8,10 @@ export interface Patient {
   firstName: string | null;
   lastName: string | null;
   fileNumber: string | null;
+  /** Free-text scheduling preferences (PII, encrypted at rest); "" = unset, null iff purged. */
+  preferences: string | null;
+  /** French rendering of the archive motif(s); non-null only while status === 'archive'. */
+  archiveReason: string | null;
   frequency: Frequency;
   note: string;
   createdAt: string;
@@ -61,7 +66,29 @@ export interface AppUser {
   createdAt: string;
   /** Short display identity ("" = unset → UI falls back to email). */
   initials: string;
+  /** Present (true) only on soft-deleted users (USERDEL tombstones). */
+  deleted?: true;
+  deletedAt?: string;
 }
+
+export const ARCHIVE_REASON_CODES: readonly ArchiveReasonCode[] = [
+  'abandon_tx',
+  'cessation_md',
+  'autre',
+];
+
+/** French labels for archive motifs — also the SPA checklist strings (CONTRACT.md). */
+export const ARCHIVE_REASON_LABELS: Record<Exclude<ArchiveReasonCode, 'autre'>, string> = {
+  abandon_tx: 'Abandon du Tx',
+  cessation_md: 'Cessation par le MD traitant',
+};
+
+export function isArchiveReasonCode(s: unknown): s is ArchiveReasonCode {
+  return typeof s === 'string' && (ARCHIVE_REASON_CODES as readonly string[]).includes(s);
+}
+
+/** Cap for free-text PII fields (preferences, archive otherText) — keeps the KMS plaintext small. */
+export const FREE_TEXT_MAX = 500;
 
 /** Hono environment: variables attached by middleware. */
 export type AppEnv = { Variables: { actor: string } };

@@ -32,6 +32,14 @@ resource "aws_cognito_user_pool" "main" {
     }
   }
 
+  # French email for the self-service password-reset code (ForgotPassword).
+  # Without this, Cognito sends its default English message.
+  verification_message_template {
+    default_email_option = "CONFIRM_WITH_CODE"
+    email_subject        = "Réinitialisation de votre mot de passe — horaire ECT"
+    email_message        = "Bonjour,<br/><br/>Une réinitialisation de mot de passe a été demandée pour votre compte sur l'horaire des traitements ECT (https://horaire.goojaji.com).<br/><br/>Votre code de réinitialisation : {####}<br/><br/>Si vous n'êtes pas à l'origine de cette demande, ignorez ce courriel.<br/><br/>Merci."
+  }
+
   email_configuration {
     email_sending_account = "COGNITO_DEFAULT"
   }

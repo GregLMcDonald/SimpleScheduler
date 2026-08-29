@@ -125,8 +125,10 @@ The commands you'll see, in decreasing frequency:
 - `GetCommand` / `PutCommand` / `UpdateCommand` / `DeleteCommand` — single-item CRUD by exact key.
 - `BatchGetCommand` — many exact keys, one round trip.
 
-There is deliberately no `ScanCommand` anywhere: if a new feature seems to need one, it needs
-a new key pattern or GSI instead.
+There is deliberately no `ScanCommand` anywhere in the API: if a new feature seems to need
+one, it needs a new key pattern or GSI instead. Admin scripts are the exception — a one-off
+maintenance sweep over the whole table (e.g. `scripts/reset-data.mjs`) is exactly what Scan
+is for, and no key pattern enumerates "everything".
 
 ## Versus PostgreSQL and MongoDB
 

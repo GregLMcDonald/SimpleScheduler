@@ -1,26 +1,41 @@
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
-import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  BatchWriteCommand,
+  GetCommand,
+  PutCommand,
+  QueryCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
 import { ddb, TABLE } from '../db';
 import { encryptString, decryptString } from '../crypto';
 import { type AuditItem, auditItemToEntry, writeAudit } from '../audit';
 import {
   type AppEnv,
+  type ArchiveReasonCode,
   type AuditEntry,
   type Frequency,
   type Patient,
   type SlotAssignment,
+  ARCHIVE_REASON_LABELS,
+  FREE_TEXT_MAX,
   formatFrequency,
+  isArchiveReasonCode,
   isNonEmptyString,
   isValidFrequency,
   torontoToday,
 } from '../types';
 
+// Encrypted blob. Older ciphertexts predate the optional fields — readers default them
+// (absence-tolerant, no migration; blobs upgrade on the next re-encrypt).
 interface Pii {
   firstName: string;
   lastName: string;
   fileNumber: string;
+  preferences?: string;
+  archiveReasonCodes?: ArchiveReasonCode[];
+  archiveReason?: string;
 }
 
 interface PatientItem {
@@ -81,6 +96,8 @@ async function itemToPatient(item: PatientItem, today = torontoToday()): Promise
     firstName: pii?.firstName ?? null,
     lastName: pii?.lastName ?? null,
     fileNumber: pii?.fileNumber ?? null,
+    preferences: pii ? (pii.preferences ?? '') : null,
+    archiveReason: item.status === 'archive' ? (pii?.archiveReason ?? null) : null,
     frequency: item.frequency,
     note: item.note,
     createdAt: item.createdAt,
@@ -136,12 +153,18 @@ patients.post('/', async (c) => {
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return c.json({ error: 'Corps de requête invalide' }, 400);
 
-  const { firstName, lastName, fileNumber, frequency, note } = body;
+  const { firstName, lastName, fileNumber, frequency, preferences, note } = body;
   if (!isNonEmptyString(firstName) || !isNonEmptyString(lastName) || !isNonEmptyString(fileNumber)) {
     return c.json({ error: 'Prénom, nom et numéro de dossier sont requis' }, 400);
   }
   if (!isValidFrequency(frequency)) {
     return c.json({ error: 'Fréquence invalide (fois et semaines ≥ 1)' }, 400);
+  }
+  if (preferences !== undefined && typeof preferences !== 'string') {
+    return c.json({ error: 'Préférences invalides' }, 400);
+  }
+  if (typeof preferences === 'string' && preferences.trim().length > FREE_TEXT_MAX) {
+    return c.json({ error: `Préférences trop longues (maximum ${FREE_TEXT_MAX} caractères)` }, 400);
   }
   if (note !== undefined && typeof note !== 'string') {
     return c.json({ error: 'Note invalide' }, 400);
@@ -153,6 +176,7 @@ patients.post('/', async (c) => {
     firstName: firstName.trim(),
     lastName: lastName.trim(),
     fileNumber: fileNumber.trim(),
+    preferences: typeof preferences === 'string' ? preferences.trim() : '',
   };
   const enc = await encryptString(JSON.stringify(pii));
   const item: PatientItem & { gsi1pk: string; gsi1sk: string } = {
@@ -196,7 +220,7 @@ patients.put('/:id', async (c) => {
     return c.json({ error: 'Impossible de modifier un patient supprimé' }, 409);
   }
 
-  const { firstName, lastName, fileNumber, frequency, note } = body;
+  const { firstName, lastName, fileNumber, frequency, preferences, note } = body;
   for (const [label, v] of [
     ['Prénom', firstName],
     ['Nom', lastName],
@@ -209,15 +233,24 @@ patients.put('/:id', async (c) => {
   if (frequency !== undefined && !isValidFrequency(frequency)) {
     return c.json({ error: 'Fréquence invalide (fois et semaines ≥ 1)' }, 400);
   }
+  if (preferences !== undefined && typeof preferences !== 'string') {
+    return c.json({ error: 'Préférences invalides' }, 400);
+  }
+  if (typeof preferences === 'string' && preferences.trim().length > FREE_TEXT_MAX) {
+    return c.json({ error: `Préférences trop longues (maximum ${FREE_TEXT_MAX} caractères)` }, 400);
+  }
   if (note !== undefined && typeof note !== 'string') {
     return c.json({ error: 'Note invalide' }, 400);
   }
 
   const oldPii = JSON.parse(await decryptString(item.enc!)) as Pii;
+  // archiveReason/codes are managed exclusively by /archive and /reactivate — carry them over.
   const newPii: Pii = {
+    ...oldPii,
     firstName: isNonEmptyString(firstName) ? firstName.trim() : oldPii.firstName,
     lastName: isNonEmptyString(lastName) ? lastName.trim() : oldPii.lastName,
     fileNumber: isNonEmptyString(fileNumber) ? fileNumber.trim() : oldPii.fileNumber,
+    preferences: preferences !== undefined ? preferences.trim() : (oldPii.preferences ?? ''),
   };
   const newFrequency = frequency !== undefined && isValidFrequency(frequency)
     ? { times: frequency.times, perWeeks: frequency.perWeeks }
@@ -231,6 +264,8 @@ patients.put('/:id', async (c) => {
   if (newFrequency.times !== item.frequency.times || newFrequency.perWeeks !== item.frequency.perWeeks) {
     changes.push(`Fréquence: ${formatFrequency(item.frequency)} → ${formatFrequency(newFrequency)}`);
   }
+  // Value-free by design: the old→new text would bloat the encrypted diff (CONTRACT.md).
+  if (newPii.preferences !== (oldPii.preferences ?? '')) changes.push('Préférences modifiées');
   if (newNote !== item.note) changes.push('Note modifiée');
 
   const now = new Date().toISOString();
@@ -264,26 +299,24 @@ patients.put('/:id', async (c) => {
   );
 });
 
-async function setStatus(
+async function setStatusEnc(
   c: Context<AppEnv>,
   id: string,
+  item: PatientItem,
   target: 'archive' | 'actif',
+  enc: string,
   action: string,
   summary: string,
+  detail?: string,
 ) {
-  const item = await getPatientItem(id);
-  if (!item) return c.json({ error: 'Patient introuvable' }, 404);
-  if (item.status === 'supprime') {
-    return c.json({ error: 'Ce patient a été supprimé' }, 409);
-  }
   const now = new Date().toISOString();
   await ddb.send(
     new UpdateCommand({
       TableName: TABLE,
       Key: { pk: `PATIENT#${id}`, sk: 'META' },
-      UpdateExpression: 'SET #s = :s, updatedAt = :u',
+      UpdateExpression: 'SET #s = :s, enc = :enc, updatedAt = :u',
       ExpressionAttributeNames: { '#s': 'status' },
-      ExpressionAttributeValues: { ':s': target, ':u': now },
+      ExpressionAttributeValues: { ':s': target, ':enc': enc, ':u': now },
     }),
   );
   await writeAudit({
@@ -293,19 +326,88 @@ async function setStatus(
     entityKey: id,
     entityId: id,
     summary,
+    detail,
   });
-  return c.json(await itemToPatient({ ...item, status: target, updatedAt: now }));
+  return c.json(await itemToPatient({ ...item, status: target, enc, updatedAt: now }));
 }
 
-// POST /api/patients/:id/archive
-patients.post('/:id/archive', (c) =>
-  setStatus(c, c.req.param('id'), 'archive', 'patient.archive', 'Patient archivé'));
+// POST /api/patients/:id/archive — requires a motif (CONTRACT.md, Archive semantics)
+patients.post('/:id/archive', async (c) => {
+  const id = c.req.param('id');
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body) return c.json({ error: 'Corps de requête invalide' }, 400);
 
-// POST /api/patients/:id/reactivate
-patients.post('/:id/reactivate', (c) =>
-  setStatus(c, c.req.param('id'), 'actif', 'patient.reactivate', 'Patient réactivé'));
+  const rawReasons = body.reasons;
+  if (!Array.isArray(rawReasons) || rawReasons.length === 0 || !rawReasons.every(isArchiveReasonCode)) {
+    return c.json({ error: 'Motif d’archivage requis' }, 400);
+  }
+  const reasons: ArchiveReasonCode[] = [...new Set(rawReasons as ArchiveReasonCode[])];
+  const otherText = body.otherText;
+  if (reasons.includes('autre')) {
+    if (!isNonEmptyString(otherText)) {
+      return c.json({ error: 'Précisez le motif « Autre »' }, 400);
+    }
+    if (otherText.trim().length > FREE_TEXT_MAX) {
+      return c.json({ error: `Motif trop long (maximum ${FREE_TEXT_MAX} caractères)` }, 400);
+    }
+  } else if (otherText !== undefined && otherText !== '') {
+    return c.json({ error: 'Texte « Autre » fourni sans le motif correspondant' }, 400);
+  }
 
-// POST /api/patients/:id/purge — irreversible, 4-step semantics
+  const item = await getPatientItem(id);
+  if (!item) return c.json({ error: 'Patient introuvable' }, 404);
+  if (item.status === 'supprime') return c.json({ error: 'Ce patient a été supprimé' }, 409);
+  if (item.status === 'archive') return c.json({ error: 'Patient déjà archivé' }, 409);
+
+  const rendered = reasons
+    .map((r) => (r === 'autre' ? `Autre : ${(otherText as string).trim()}` : ARCHIVE_REASON_LABELS[r]))
+    .join('; ');
+
+  const pii = JSON.parse(await decryptString(item.enc!)) as Pii;
+  const enc = await encryptString(
+    JSON.stringify({ ...pii, archiveReasonCodes: reasons, archiveReason: rendered } satisfies Pii),
+  );
+  return setStatusEnc(
+    c, id, item, 'archive', enc,
+    'patient.archive', 'Patient archivé', `Motif d’archivage : ${rendered}`,
+  );
+});
+
+// POST /api/patients/:id/reactivate — wipes the archive motif so a later
+// re-archive never prefills (the previous motif survives only in audit detail).
+patients.post('/:id/reactivate', async (c) => {
+  const id = c.req.param('id');
+  const item = await getPatientItem(id);
+  if (!item) return c.json({ error: 'Patient introuvable' }, 404);
+  if (item.status === 'supprime') return c.json({ error: 'Ce patient a été supprimé' }, 409);
+
+  const pii = JSON.parse(await decryptString(item.enc!)) as Pii;
+  delete pii.archiveReason;
+  delete pii.archiveReasonCodes;
+  const enc = await encryptString(JSON.stringify(pii));
+  return setStatusEnc(c, id, item, 'actif', enc, 'patient.reactivate', 'Patient réactivé');
+});
+
+/** Hard-delete a set of keys via BatchWrite (chunks of 25) with UnprocessedItems retry. */
+async function batchDelete(keys: { pk: string; sk: string }[]): Promise<void> {
+  for (let i = 0; i < keys.length; i += 25) {
+    let requests = keys.slice(i, i + 25).map((k) => ({ DeleteRequest: { Key: k } }));
+    for (let attempt = 0; requests.length > 0; attempt++) {
+      const out = await ddb.send(
+        new BatchWriteCommand({ RequestItems: { [TABLE]: requests } }),
+      );
+      const unprocessed = out.UnprocessedItems?.[TABLE] as typeof requests | undefined;
+      if (!unprocessed || unprocessed.length === 0) break;
+      if (attempt >= 5) throw new Error('BatchWrite: unprocessed items after retries');
+      await new Promise((r) => setTimeout(r, 100 * 2 ** attempt));
+      requests = unprocessed;
+    }
+  }
+}
+
+// POST /api/patients/:id/purge — irreversible (CONTRACT.md, Purge semantics).
+// Order matters for crash-retryability: sweep the audit partition BEFORE flipping the
+// patient's status — a mid-sweep failure leaves the patient un-purged and retryable.
 patients.post('/:id/purge', async (c) => {
   const id = c.req.param('id');
   const item = await getPatientItem(id);
@@ -314,9 +416,41 @@ patients.post('/:id/purge', async (c) => {
     return c.json({ error: 'Ce patient a déjà été supprimé' }, 409);
   }
 
+  // 1. Audit sweep: hard-delete attribute-change history (entityType 'patient'),
+  //    keep appointment history (entityType 'slot') with encDetail removed.
+  let lastKey: Record<string, unknown> | undefined;
+  do {
+    const out = await ddb.send(
+      new QueryCommand({
+        TableName: TABLE,
+        KeyConditionExpression: 'pk = :pk',
+        ExpressionAttributeValues: { ':pk': `AUDIT#${id}` },
+        ExclusiveStartKey: lastKey,
+        ProjectionExpression: 'pk, sk, entityType',
+      }),
+    );
+    const page = (out.Items ?? []) as { pk: string; sk: string; entityType: string }[];
+    const toDelete = page.filter((k) => k.entityType === 'patient').map(({ pk, sk }) => ({ pk, sk }));
+    const toStrip = page.filter((k) => k.entityType !== 'patient');
+    await Promise.all([
+      batchDelete(toDelete),
+      ...toStrip.map((k) =>
+        ddb.send(
+          new UpdateCommand({
+            TableName: TABLE,
+            Key: { pk: k.pk, sk: k.sk },
+            UpdateExpression: 'REMOVE encDetail',
+          }),
+        ),
+      ),
+    ]);
+    lastKey = out.LastEvaluatedKey;
+  } while (lastKey);
+
   const now = new Date().toISOString();
 
-  // 1. Strip PII from the patient item: remove enc, clear note, set status/deletedAt.
+  // 2. Strip PII from the patient item: remove enc (nulls every free-form note too),
+  //    clear note, set status/deletedAt.
   await ddb.send(
     new UpdateCommand({
       TableName: TABLE,
@@ -327,34 +461,8 @@ patients.post('/:id/purge', async (c) => {
     }),
   );
 
-  // 2. Remove encDetail from every audit entry of this patient.
-  let lastKey: Record<string, unknown> | undefined;
-  do {
-    const out = await ddb.send(
-      new QueryCommand({
-        TableName: TABLE,
-        KeyConditionExpression: 'pk = :pk',
-        ExpressionAttributeValues: { ':pk': `AUDIT#${id}` },
-        ExclusiveStartKey: lastKey,
-        ProjectionExpression: 'pk, sk',
-      }),
-    );
-    const keys = (out.Items ?? []) as { pk: string; sk: string }[];
-    await Promise.all(
-      keys.map((k) =>
-        ddb.send(
-          new UpdateCommand({
-            TableName: TABLE,
-            Key: { pk: k.pk, sk: k.sk },
-            UpdateExpression: 'REMOVE encDetail',
-          }),
-        ),
-      ),
-    );
-    lastKey = out.LastEvaluatedKey;
-  } while (lastKey);
-
-  // 3. Final purge audit entry, no PII (no detail at all).
+  // 3. Final purge audit entry, no PII (no detail at all). Written after the sweep,
+  //    it survives — re-purge is blocked by the 409 above.
   await writeAudit({
     actor: c.get('actor'),
     action: 'patient.purge',

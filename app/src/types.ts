@@ -4,12 +4,16 @@ export type Frequency = { times: number; perWeeks: number }; // "3 fois par 1 se
 
 export type PatientStatus = 'actif' | 'archive' | 'supprime';
 
+export type ArchiveReasonCode = 'abandon_tx' | 'cessation_md' | 'autre';
+
 export interface Patient {
   id: string;
   status: PatientStatus;
   firstName: string | null; // null iff status === 'supprime' (purged)
   lastName: string | null;
   fileNumber: string | null;
+  preferences: string | null; // free-text scheduling preferences; "" = unset, null iff purged
+  archiveReason: string | null; // French motif rendering; non-null only while archived
   frequency: Frequency;
   note: string;
   createdAt: string; // ISO 8601
@@ -50,7 +54,7 @@ export interface AuditEntry {
   timestamp: string; // ISO 8601
   actor: string;
   action: string;
-  entityType: 'patient' | 'slot' | 'holiday' | 'settings' | 'user';
+  entityType: 'patient' | 'slot' | 'holiday' | 'week' | 'settings' | 'user';
   entityId: string;
   patientId?: string; // present when entityType is 'patient' or 'slot'
   summary: string;
@@ -62,6 +66,8 @@ export interface AppUser {
   status: string;
   createdAt: string;
   initials: string; // "" = unset → the UI falls back to the email
+  deleted?: true; // soft-deleted users (tombstones) only
+  deletedAt?: string;
 }
 
 export interface ScheduleResponse {

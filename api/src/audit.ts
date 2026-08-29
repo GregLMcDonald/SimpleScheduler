@@ -9,6 +9,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export interface AuditItem {
   pk: string;
   sk: string;
+  gsi1pk: string;
+  gsi1sk: string;
   id: string;
   timestamp: string;
   actor: string;

@@ -25,6 +25,7 @@ Slots: every weekday (Mon–Fri) has exactly 3 slots: `R1` ("Régulier 1"), `R2`
 ```ts
 type Frequency = { times: number; perWeeks: number }; // "3 fois par 1 semaine"
 type PatientStatus = 'actif' | 'archive' | 'supprime';
+type ArchiveReasonCode = 'abandon_tx' | 'cessation_md' | 'autre';
 
 interface Patient {
   id: string;                    // uuid v4
@@ -32,8 +33,14 @@ interface Patient {
   firstName: string | null;      // null iff status === 'supprime' (purged)
   lastName: string | null;       // idem
   fileNumber: string | null;     // idem — file number is PII, purged too
+  preferences: string | null;    // free text, scheduling preferences ONLY (logistics, no clinical
+                                 // info); PII → stored inside the encrypted blob; "" = unset;
+                                 // null iff purged. Max 500 chars.
+  archiveReason: string | null;  // French rendering of the archive motif(s); non-null ONLY while
+                                 // status === 'archive'. Set exclusively by POST /:id/archive
+                                 // (never by POST/PUT), wiped by reactivate, gone after purge.
   frequency: Frequency;
-  note: string;                  // logistics only, no clinical info
+  note: string;                  // legacy, unused by the UI (kept for API compat)
   createdAt: string;             // ISO 8601
   updatedAt: string;
   deletedAt: string | null;      // set on purge
@@ -67,8 +74,8 @@ interface AuditEntry {
   actor: string;                 // user email from Cognito token
   action: string;                // e.g. 'patient.create', 'patient.purge', 'slot.assign',
                                  // 'slot.status', 'slot.clear', 'holiday.set', 'holiday.unset',
-                                 // 'settings.update', 'user.invite'
-  entityType: 'patient' | 'slot' | 'holiday' | 'settings' | 'user';
+                                 // 'settings.update', 'user.invite', 'user.delete'
+  entityType: 'patient' | 'slot' | 'holiday' | 'week' | 'settings' | 'user';
   entityId: string;              // patientId, "date#slot", date, 'settings', or email-less user id
   summary: string;               // NEVER contains PII ("Patient modifié", "Case attribuée")
   detail: string | null;         // human-readable diff, MAY contain PII, stored KMS-encrypted;
@@ -78,22 +85,57 @@ interface AuditEntry {
                                  // joins it against the patient list for display
 }
 
-interface AppUser { email: string; status: string; createdAt: string; initials: string }
+interface AppUser {
+  email: string; status: string; createdAt: string; initials: string;
+  deleted?: true;                // archived (soft-deleted) users only
+  deletedAt?: string;            // idem, ISO 8601
+}
 // initials: short display identity ("" = unset → UI falls back to email). Stored as a
 // USER#<email>/META item in DynamoDB (NOT a Cognito custom attribute — adding one to an
 // existing pool forces pool replacement). Audit entries always store the actor EMAIL;
 // the SPA maps email → initials at display time everywhere an actor is shown.
+//
+// User deletion is a soft delete: the Cognito account is removed (which frees the email for
+// a future re-invitation) but a USERDEL# tombstone keeps {archivedEmail, initials, deletedAt}
+// so historical actor emails still resolve to a label. GET /api/users returns active users
+// plus tombstones (status "DELETED", deleted: true). SPA email→label resolution rule:
+// an ACTIVE user with that email wins; otherwise the tombstone with the NEWEST deletedAt.
+// A re-invited email therefore makes past labels approximate — accepted at this scale.
 ```
+
+### Archive semantics
+
+`POST /api/patients/:id/archive` requires a motif:
+- Body `{reasons: ArchiveReasonCode[], otherText?: string}`. `reasons` non-empty, known codes
+  only, deduplicated. `otherText` (trimmed, ≤ 500 chars) is REQUIRED iff `reasons` includes
+  `'autre'`, and rejected otherwise. 409 if the patient is already archived or purged.
+- French labels (also the UI checklist strings): `abandon_tx` → "Abandon du traitement",
+  `cessation_md` → "Cessation par le MD traitant", `autre` → "Autre : <texte>".
+  The rendering joined with "; " is stored as `archiveReason` (with the codes) inside the
+  patient's encrypted blob, and the audit entry `patient.archive` carries an encrypted
+  detail "Motif d'archivage : <rendu>".
+- `POST /api/patients/:id/reactivate` takes no body and WIPES `archiveReason`/codes from the
+  encrypted blob: re-archiving later starts from a blank motif (history keeps the old one in
+  the previous archive entry's encrypted detail until purge).
 
 ### Purge semantics (irreversible)
 
 `POST /api/patients/:id/purge`:
-1. Patient item: firstName/lastName/fileNumber set to null (encrypted blob removed),
-   note cleared, status `supprime`, `deletedAt` set.
-2. All audit entries for that patient: encrypted `detail` attribute **removed**.
-3. One new audit entry: action `patient.purge`, summary "Patient supprimé" (no PII).
+1. Audit sweep of `AUDIT#<patientId>`: entries with entityType `patient` (create/update/
+   archive/reactivate history — i.e. changes to patient attributes, motifs included) are
+   **hard-deleted**; entries with entityType `slot` (appointment history) are kept with their
+   encrypted `detail` attribute removed.
+2. Patient item: firstName/lastName/fileNumber/preferences/archiveReason set to null
+   (encrypted blob removed — this nulls every free-form note), note cleared, status
+   `supprime`, `deletedAt` set.
+3. One new audit entry: action `patient.purge`, summary "Patient supprimé" (no PII) — written
+   after the sweep, it survives (re-purge is blocked by a 409 on status `supprime`).
 4. Slot assignments keep their `patientId`; the UI renders them as
    "Supprimé le {deletedAt}" by joining on the patient list.
+
+Consequences: after purge, `GET /api/patients/:id/audit` returns only the purge entry plus
+detail-stripped slot entries, and past days in the global Historique no longer show that
+patient's attribute-change events (the purge dialog warns about this).
 
 ## API endpoints
 
@@ -104,9 +146,9 @@ with appropriate 4xx/5xx. 401 for missing/invalid token.
 |---|---|---|
 | GET `/api/patients` | — | `Patient[]` — ALL patients incl. archive/supprime (SPA filters) |
 | GET `/api/patients/:id` | — | `Patient` (single, with computed lastTreatment/nextTreatment) |
-| POST `/api/patients` | `{firstName, lastName, fileNumber, frequency, note?}` | `Patient` (201) |
+| POST `/api/patients` | `{firstName, lastName, fileNumber, frequency, preferences?, note?}` | `Patient` (201) |
 | PUT `/api/patients/:id` | any subset of the POST fields | `Patient` |
-| POST `/api/patients/:id/archive` | — | `Patient` |
+| POST `/api/patients/:id/archive` | `{reasons: ArchiveReasonCode[], otherText?}` (see Archive semantics) | `Patient` |
 | POST `/api/patients/:id/reactivate` | — | `Patient` |
 | POST `/api/patients/:id/purge` | — | `{ok: true}` |
 | GET `/api/patients/:id/history` | — | `SlotAssignment[]` (all dates, desc) |
@@ -122,9 +164,17 @@ with appropriate 4xx/5xx. 401 for missing/invalid token.
 | PUT `/api/settings` | `{infoBlock}` | `Settings` |
 | GET `/api/audit?limit=50&cursor=<opaque>` | — | `{entries: AuditEntry[], cursor: string \| null}` (desc) |
 | GET `/api/audit?date=YYYY-MM-DD` | — | `{entries: AuditEntry[]}` — all entries whose timestamp falls on that date, ASCENDING (chronological); `date` and `cursor` are mutually exclusive |
-| GET `/api/users` | — | `AppUser[]` (initials merged from the USER# items) |
+| GET `/api/users` | — | `AppUser[]` (active users with initials merged from USER# items, then soft-deleted tombstones flagged `deleted: true`) |
 | POST `/api/users/invite` | `{email}` | `{ok: true}` — Cognito AdminCreateUser, temp password emailed |
+| POST `/api/users/delete` | `{email}` — email in BODY (not URL) | `{ok: true}` — writes a USERDEL# tombstone, removes the USER# item, Cognito AdminDeleteUser. 403 when a user targets their own account; 404 if unknown |
 | PUT `/api/users/initials` | `{email, initials}` — email in BODY (not URL); initials trimmed, ≤ 8 chars, "" clears | `AppUser` |
+
+Audit filters: `GET /api/audit` also accepts optional `entityType=<enum value>` and
+`actor=<email>` params, combinable with each other and with either `cursor` or `date`
+(actor is an email but arrives in a query string only as an exact-match filter on staff —
+not patient PII). Filtering uses a `FilterExpression` with an internal fill-the-limit loop,
+so a returned page may be shorter than `limit` even when a `cursor` is returned; an empty
+`entries` with a non-null `cursor` means "keep paging".
 
 Validation: reject weekend dates for slots; reject assigning a non-`actif` patient;
 reject unknown patientId; frequency `times` and `perWeeks` are integers `>= 1` with NO upper
@@ -137,12 +187,13 @@ PITR enabled. SSE with the customer-managed KMS key.
 
 | Entity | pk | sk | gsi1pk | gsi1sk | notes |
 |---|---|---|---|---|---|
-| Patient | `PATIENT#<id>` | `META` | `PATIENT` | `<id>` | `enc` attr = KMS ciphertext (base64) of JSON `{firstName,lastName,fileNumber}`; removed on purge |
+| Patient | `PATIENT#<id>` | `META` | `PATIENT` | `<id>` | `enc` attr = KMS ciphertext (base64) of JSON `{firstName,lastName,fileNumber,preferences?,archiveReasonCodes?,archiveReason?}`; removed on purge. Older ciphertexts lack the optional fields — readers default them (absence-tolerant, no migration; blobs upgrade on next re-encrypt) |
 | Slot | `SLOT#<date>` | `<slotId>` | `PATSLOT#<patientId>` | `<date>#<slotId>` | |
 | Holiday | `HOLIDAY#<date>` | `META` | `HOLIDAY` | `<date>` | |
 | Week | `WEEK#<monday>` | `META` | `WEEK` | `<monday>` | attr `doctor` (S); range query on gsi1 like holidays |
 | Settings | `SETTINGS` | `META` | — | — | |
 | UserProfile | `USER#<email>` | `META` | — | — | attr `initials` (S); read via BatchGet against the Cognito user list |
+| UserTombstone | `USERDEL#<uuid>` | `META` | `USERDEL` | `<deletedAt>#<uuid>` | attrs `archivedEmail`, `initials`, `deletedAt`; written on user delete; listed via gsi1 (chronological) |
 | Audit | `AUDIT#<entityKey>` | `<ts>#<shortRand>` | `AUDIT` | `<ts>#<shortRand>` | `encDetail` attr = KMS ciphertext; entityKey = patientId for patient actions so purge can sweep `pk = AUDIT#<patientId>` |
 
 Schedule range query: slots' gsi1 is reserved for patient history, so for date-range reads the
@@ -156,6 +207,13 @@ API issues one `Query pk = SLOT#<date>` per weekday in range, in parallel (a pri
   POST/PUT bodies only.
 - API logging: log method, path, status, actor, latency. Never log request/response bodies.
 - Audit `summary` is PII-free by construction; PII lives only in `detail`/`encDetail`.
+- Free-text patient fields (`preferences`, archive `otherText`) are PII by assumption: they are
+  KMS-encrypted inside `enc`/`encDetail` before DynamoDB, capped at 500 chars, intended for
+  scheduling logistics (not clinical notes), and nulled by purge (see SECURITY.md for the
+  Law 25 rationale). The audit diff for a preferences change is the value-free
+  "Préférences modifiées".
+- localStorage holds display preferences only, namespaced per user by Cognito `sub`
+  (`horaire.<sub>.<pref>`) — a UUID, never an email, never patient data.
 
 ## Environment variables
 
@@ -172,48 +230,89 @@ API base for the SPA is always relative `/api` (same origin). For local dev, Vit
   Déconnexion or refresh-token expiry (30 days); the physician controls the connection.
   Inputs carry proper `name` + `autocomplete` attributes (username / current-password /
   new-password) inside a real `<form>` so password managers offer to fill.
-- **Horaire** (default) — week-by-week compact grid, Mon–Fri columns headed "DD/MM" (plus short
-  weekday), three unlabeled slot rows (no slot-name column). The whole 15-slot grid must fit
-  small/mobile viewports. Patient names render "Prénom Nom", small, no file number, no status
-  controls (the API status field stays but the UI always writes 'planifie'). Today's column is
-  visually highlighted when it's a weekday. Week header row: "Semaine du <date>" left-aligned,
-  and the week's doctor right-aligned — an inline-editable text field (PUT /api/weeks).
+  Every password input has a show/hide toggle (eye icon, "Afficher le mot de passe" /
+  "Masquer le mot de passe") — login, first-connection change, and reset forms alike.
+  "Mot de passe oublié ?" link → self-service reset (Cognito ForgotPassword): step 1 asks the
+  email and always shows the same neutral confirmation ("Si un compte existe pour ce courriel,
+  un code de réinitialisation a été envoyé." — the pool hides user existence); step 2 asks the
+  emailed code + new password (+ confirmation). The reset-code email is French
+  (verification_message_template in Terraform).
+- **Horaire** (default) — shows 1 to 4 week grids stacked vertically (segmented control in the
+  top controls row; preference stored per user in localStorage, default 1). Each grid: compact
+  Mon–Fri columns headed "DD/MM" (plus short weekday), three unlabeled slot rows (no slot-name
+  column); a 15-slot grid must fit small/mobile viewports. Patient names render "Prénom Nom",
+  small, no file number, no status controls (the API status field stays but the UI always
+  writes 'planifie'). Today's column is visually highlighted when it's a weekday.
+  Navigation ‹/› moves the FIRST displayed week by one week; "Aujourd'hui" makes the current
+  week the first. No standalone "Semaine du …" label in the controls row; each grid carries its
+  own small week heading ("Semaine du <date>") with the week's doctor right-aligned — an
+  inline-editable text field (PUT /api/weeks). One GET /api/schedule fetch covers the whole
+  visible range (≤ 4 weeks, under the 55-day API cap).
   Assignment interaction: tap an empty slot to select it, then tap a patient row in the
-  "Patients actifs" palette below the grid → assigned. Rows can also be dragged (long-press
-  pickup on touch): palette→slot assigns, slot→slot moves, and an assigned patient can be
-  removed (tap the assigned cell → "Retirer", and/or drag to a discard zone).
-  Palette layout: SINGLE COLUMN, one row per actif patient: [name in a compact no-wrap button —
-  the drag/tap handle, with the week count badge] then, to its right, the frequency in compact
-  form, then the date of the patient's most recent treatment as DD/MM (from `lastTreatment`;
-  "—" when null). Above the list: a toggle switching the frequency representation between
-  "X:Y" (X fois par Y semaines) and interval-in-days = floor((Y*7)/X) (e.g. 3:1 → 2, 1:2 → 14),
-  plus a small circled "?" button that explains both representations (popover/dialog, French).
+  "Patients actifs" palette below the grids → assigned. Rows can also be dragged (long-press
+  pickup on touch): palette→slot assigns, slot→slot moves (across weeks too), and an assigned
+  patient can be removed (tap the assigned cell → "Retirer", and/or drag to a discard zone).
+  Selecting a palette row (tap) also HIGHLIGHTS every visible cell already assigned to that
+  patient, answering "when is this patient already scheduled".
+  Palette layout: SINGLE COLUMN, one row per actif patient: [card button — the drag/tap
+  handle, with the visible-range count badge] then, to its right, the frequency, last and next
+  treatment columns. The card shows the patient's FULL name (wrapping allowed — never
+  truncated in the palette) and, underneath, the `preferences` text in a smaller, lighter
+  style. Rows keep a 44px minimum touch target but grow vertically as needed.
+  Frequency representation is FIXED to "X:Y" (X fois par Y semaines); the former
+  X:Y / interval-in-days toggle and its "?" explainer are removed from the UI (the
+  interval-in-days formatters remain in code, unused, in case the preference returns).
   Férié days are styled distinctly (muted + holiday name shown in that day's header) but
   scheduling there is NOT blocked, and there are NO holiday set/remove actions on this screen —
   holidays are managed in Réglages. Slots of purged patients show "Supprimé le <date>".
 - **Patients** — roster table (actif by default, toggle for archived): single "Nom" column with
   full name as "Prénom Nom", plus N° dossier and Fréquence. No note field anywhere (API keeps
-  accepting it; UI drops it). Actions must be compact and mobile-friendly (icon buttons or a "⋯"
-  overflow menu, not wide labeled buttons): Modifier, Archiver/Réactiver, Historique, and
-  (archived only) purge with type-SUPPRIMER confirm.
+  accepting it; UI drops it). The create/edit form includes an optional "Préférences" textarea
+  (≤ 500 chars) and, on CREATE only, an optional "Premier traitement" block (weekday date +
+  slot): the SPA then calls POST /api/patients followed by PUT /api/schedule/slot (status
+  'donne' when the date is today or earlier, else 'planifie') so `lastTreatment` is meaningful
+  immediately; if the slot call fails the patient stays created and the form reports
+  "Patient créé, mais la case est déjà occupée." Actions must be compact and mobile-friendly
+  (icon buttons or a "⋯" overflow menu, not wide labeled buttons): Modifier, Archiver/Réactiver,
+  Historique, and (archived only) purge with type-SUPPRIMER confirm (dialog also warns that the
+  patient's attribute-change history will be erased). Archiving — from this page OR from the
+  palette — opens the motif dialog: checklist "Abandon du traitement" / "Cessation par le
+  MD traitant" / "Autre", where checking "Autre" reveals a required text field; confirm
+  is disabled until the motif is valid. Reactivating asks nothing. Archived rows show their
+  `archiveReason`.
 - **Impression** — pick start week + number of weeks (1–4); the document header shows the
   print date ("Imprimé le <date longue fr-CA>"); renders a print-optimized layout:
   one grid per week (cells: "Prénom Nom" + file number — print is the ONLY place file numbers
   appear with names), week doctor shown by each week table, férié days marked, then a
   "Patients actifs" block (name, file number, frequency), and the `infoBlock`. `@media print`
   stylesheet, "Imprimer" → `window.print()`.
-- **Historique** — day-at-a-time view: a date navigator (‹ jour précédent | date picker |
-  jour suivant ›, default today) showing that day's events CHRONOLOGICALLY (ascending) as a
-  compact list (time · actor initials · summary/detail · patient badge), via
-  GET /api/audit?date=. Actor shown as their initials (email→initials map from /api/users),
-  falling back to the email when initials are unset. Patient badge joined from patientId as
-  before. Clear empty state ("Aucun événement ce jour").
+- **Historique** — filterable event log. Filter bar: Patient (searchable select, "Prénom Nom"
+  fr-CA alphabetical; purged patients listed as "Patient supprimé (le <date>)"), Utilisateur
+  (select incl. soft-deleted users), Type (Patients / Horaire / Congés / Semaines / Réglages /
+  Utilisateurs → entityType). Three view modes:
+  1. No patient filter, no user/type filter → day-at-a-time view as before: date navigator
+     (‹ jour précédent | date picker | jour suivant ›, default today) showing that day's events
+     CHRONOLOGICALLY (ascending) as a compact list (time · actor initials · summary/detail ·
+     patient badge), via GET /api/audit?date=.
+  2. User and/or type filter active → same day view with `actor`/`entityType` params, or the
+     dateless cursor-paged list (desc) with a "Charger plus" button.
+  3. Patient filter active → all-time view for that patient from GET /api/patients/:id/audit +
+     /:id/history: their attribute changes (who archived and why, frequency changes…) merged
+     chronologically with their slot assignments — answers "all appointments for this patient".
+  Actor shown as their initials (email→label map from /api/users, active-wins/newest-tombstone
+  rule), falling back to the email. Patient badge joined from patientId as before. Clear empty
+  state ("Aucun événement ce jour" / "Aucun événement").
 - **Nav** — on small viewports (≤ 720px) the top nav collapses to a brand + hamburger button
   opening a menu (links, user identity, Déconnexion); no wrapped multi-row nav.
 - **Patient history** (modal from Patients) — merged, chronological: the patient's audit entries
   (Créé / Modifié with short detail, actor, time) AND their slot assignments (date only, slot
-  irrelevant), from GET /api/patients/:id/audit + /history.
+  irrelevant), from GET /api/patients/:id/audit + /history. Includes a "Voir dans l'historique"
+  link deep-linking to the Historique page pre-filtered on that patient
+  (`/historique?patient=<id>` — a UUID, not PII).
 - **Réglages** — edit infoBlock; user list (email, initials — editable inline via
-  PUT /api/users/initials —, statut, date) + "Inviter" (email); "Jours fériés" section:
-  CRUD list of holidays (date picker + name field, add/edit/delete, sorted ascending,
+  PUT /api/users/initials —, statut, date) + "Inviter" (email) + per-user "Supprimer" action
+  with a French confirm dialog (explains the account is removed, the email can be re-invited,
+  and history keeps showing their initials/email); soft-deleted users hidden behind an
+  "Afficher les utilisateurs supprimés" toggle; own account not deletable. "Jours fériés"
+  section: CRUD list of holidays (date picker + name field, add/edit/delete, sorted ascending,
   via GET/PUT/DELETE /api/holidays) — the only place holidays are managed.

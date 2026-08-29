@@ -1052,7 +1052,10 @@ button.slot-empty:hover:not(:disabled) {
 .palette-card {
   position: relative;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.1rem;
   min-width: 0;
   background: var(--card);
   border: 1px solid var(--line);
@@ -1099,13 +1102,22 @@ button.slot-empty:hover:not(:disabled) {
   background: var(--accent-soft);
 }
 
+/* Full name must stay readable in the palette: wrap, never truncate */
 .palette-name {
   font-weight: 600;
   font-size: 0.88rem;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+}
+
+/* Patient preferences, under the name: smaller and lighter */
+.palette-prefs {
+  font-size: 0.76rem;
+  font-weight: 450;
+  color: var(--ink-faint);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .palette-freq {
@@ -2029,4 +2041,154 @@ button.slot-empty:hover:not(:disabled) {
     flex: 1;
     min-width: 8.5rem;
   }
+}
+
+/* ===== ML feedback batch (2026-08): password toggle, multi-week, motifs, filters ===== */
+
+/* Password field with show/hide toggle */
+.password-input {
+  position: relative;
+  display: flex;
+}
+
+.password-input input {
+  flex: 1;
+  min-width: 0;
+  padding-right: 44px;
+}
+
+.password-toggle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  color: var(--ink-faint);
+  cursor: pointer;
+  border-radius: var(--radius);
+}
+
+.password-toggle:hover {
+  color: var(--ink);
+}
+
+.login-forgot {
+  display: block;
+  margin: 0.85rem auto 0;
+}
+
+/* Horaire header: week nav + number-of-weeks control */
+.week-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.week-block {
+  margin-bottom: 1.4rem;
+}
+
+/* Cells already assigned to the selected/dragged patient */
+td.cell-highlight .slot-filled {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  background: var(--accent-soft);
+}
+
+/* Archive motif checklist (ArchiveDialog) */
+.archive-reasons {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.6rem 0.8rem 0.8rem;
+  margin: 0.85rem 0 0;
+}
+
+.archive-reasons legend {
+  font-size: 0.85rem;
+  font-weight: 650;
+  color: var(--ink-soft);
+  padding: 0 0.3rem;
+}
+
+.archive-reason {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 40px;
+  cursor: pointer;
+}
+
+.archive-reason input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.archive-other {
+  margin-top: 0.35rem;
+}
+
+/* Motif shown under an archived patient's name (Patients table) */
+.archive-reason-note {
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+  margin-top: 0.1rem;
+}
+
+/* Optional first assignment block (new-patient form) */
+.first-slot {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.6rem 0.8rem 0.8rem;
+  margin: 0.85rem 0 0;
+}
+
+.first-slot legend {
+  font-size: 0.85rem;
+  font-weight: 650;
+  color: var(--ink-soft);
+  padding: 0 0.3rem;
+}
+
+/* Historique filter bar */
+.audit-filters {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.85rem;
+}
+
+.audit-filters .field {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+/* Patient badge as a filter shortcut */
+.log-badge-btn {
+  font: inherit;
+  font-size: inherit;
+  border: none;
+  cursor: pointer;
+}
+
+.load-more {
+  display: flex;
+  justify-content: center;
+  margin: 1rem 0;
+}
+
+.history-more {
+  margin: 1rem 0 0.25rem;
+  font-size: 0.9rem;
+}
+
+.history-page-list {
+  max-width: 640px;
 }

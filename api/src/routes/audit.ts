@@ -18,11 +18,64 @@ function decodeCursor(cursor: string): Record<string, unknown> | null {
   }
 }
 
+const ENTITY_TYPES = ['patient', 'slot', 'holiday', 'week', 'settings', 'user'] as const;
+
+interface Filters {
+  entityType?: string;
+  actor?: string;
+}
+
+function filterParams(f: Filters): {
+  FilterExpression?: string;
+  ExpressionAttributeNames?: Record<string, string>;
+  values: Record<string, unknown>;
+} {
+  const clauses: string[] = [];
+  const names: Record<string, string> = {};
+  const values: Record<string, unknown> = {};
+  if (f.entityType) {
+    clauses.push('entityType = :et');
+    values[':et'] = f.entityType;
+  }
+  if (f.actor) {
+    // "actor" is a DynamoDB reserved word.
+    names['#a'] = 'actor';
+    clauses.push('#a = :actor');
+    values[':actor'] = f.actor;
+  }
+  return {
+    FilterExpression: clauses.length > 0 ? clauses.join(' AND ') : undefined,
+    ExpressionAttributeNames: Object.keys(names).length > 0 ? names : undefined,
+    values,
+  };
+}
+
+// Max internal pages per request when a filter is active — bounds latency; the
+// client keeps paging with the returned cursor (a short or empty page is valid).
+const MAX_FILL_PAGES = 20;
+
 export const audit = new Hono<AppEnv>();
 
 // GET /api/audit?limit=50&cursor=<opaque> — newest first
 // GET /api/audit?date=YYYY-MM-DD — that day's entries, ascending, no pagination
+// Optional filters on both modes: &entityType=<enum>&actor=<email> (exact match;
+// staff emails, not patient PII — see CONTRACT.md).
 audit.get('/', async (c) => {
+  const filters: Filters = {};
+  const entityTypeRaw = c.req.query('entityType');
+  if (entityTypeRaw !== undefined) {
+    if (!(ENTITY_TYPES as readonly string[]).includes(entityTypeRaw)) {
+      return c.json({ error: 'Paramètre entityType invalide' }, 400);
+    }
+    filters.entityType = entityTypeRaw;
+  }
+  const actorRaw = c.req.query('actor');
+  if (actorRaw !== undefined) {
+    if (actorRaw.trim() === '') return c.json({ error: 'Paramètre actor invalide' }, 400);
+    filters.actor = actorRaw.trim();
+  }
+  const { FilterExpression, ExpressionAttributeNames, values } = filterParams(filters);
+
   const dateRaw = c.req.query('date');
   if (dateRaw !== undefined) {
     if (c.req.query('cursor') !== undefined) {
@@ -42,7 +95,9 @@ audit.get('/', async (c) => {
           TableName: TABLE,
           IndexName: 'gsi1',
           KeyConditionExpression: 'gsi1pk = :pk AND begins_with(gsi1sk, :prefix)',
-          ExpressionAttributeValues: { ':pk': 'AUDIT', ':prefix': `${dateRaw}T` },
+          FilterExpression,
+          ExpressionAttributeNames,
+          ExpressionAttributeValues: { ':pk': 'AUDIT', ':prefix': `${dateRaw}T`, ...values },
           ScanIndexForward: true,
           ExclusiveStartKey: lastKey,
         }),
@@ -73,21 +128,48 @@ audit.get('/', async (c) => {
     exclusiveStartKey = decoded;
   }
 
-  const out = await ddb.send(
-    new QueryCommand({
-      TableName: TABLE,
-      IndexName: 'gsi1',
-      KeyConditionExpression: 'gsi1pk = :pk',
-      ExpressionAttributeValues: { ':pk': 'AUDIT' },
-      ScanIndexForward: false,
-      Limit: limit,
-      ExclusiveStartKey: exclusiveStartKey,
-    }),
-  );
+  // Fill-the-limit loop: Limit applies BEFORE the FilterExpression, so a filtered
+  // page may hold fewer matches than requested — keep querying until the page is
+  // full, the partition is exhausted, or the internal page cap is hit.
+  const matches: AuditItem[] = [];
+  let lastKey = exclusiveStartKey;
+  let exhausted = false;
+  for (let page = 0; page < MAX_FILL_PAGES; page++) {
+    const out = await ddb.send(
+      new QueryCommand({
+        TableName: TABLE,
+        IndexName: 'gsi1',
+        KeyConditionExpression: 'gsi1pk = :pk',
+        FilterExpression,
+        ExpressionAttributeNames,
+        ExpressionAttributeValues: { ':pk': 'AUDIT', ...values },
+        ScanIndexForward: false,
+        Limit: limit,
+        ExclusiveStartKey: lastKey,
+      }),
+    );
+    matches.push(...((out.Items ?? []) as AuditItem[]));
+    lastKey = out.LastEvaluatedKey;
+    if (!lastKey) {
+      exhausted = true;
+      break;
+    }
+    if (matches.length >= limit) break;
+  }
 
-  const items = (out.Items ?? []) as AuditItem[];
-  const entries: AuditEntry[] = await Promise.all(items.map(auditItemToEntry));
+  // When trimming excess matches, the cursor must resume right after the LAST
+  // RETURNED item (not after the fetched page) or the trimmed matches would be
+  // skipped — rebuild the ExclusiveStartKey from that item's index keys.
+  const returned = matches.slice(0, limit);
+  let cursor: string | null = null;
+  const last = returned[returned.length - 1];
+  if (matches.length > limit && last) {
+    cursor = encodeCursor({ pk: last.pk, sk: last.sk, gsi1pk: last.gsi1pk, gsi1sk: last.gsi1sk });
+  } else if (!exhausted) {
+    cursor = lastKey ? encodeCursor(lastKey) : null;
+  }
 
-  const cursor = out.LastEvaluatedKey ? encodeCursor(out.LastEvaluatedKey) : null;
+  // Decrypt only what is actually returned.
+  const entries: AuditEntry[] = await Promise.all(returned.map(auditItemToEntry));
   return c.json({ entries, cursor });
 });

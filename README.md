@@ -15,11 +15,13 @@ Full technical contract (API, data model, purge semantics, PII rules): [docs/CON
 
 ## Privacy posture
 
-Patient data is minimized (name, file number, treatment frequency, schedule history — nothing
-clinical). PII fields are KMS-encrypted at the application level before hitting DynamoDB. PII never
-appears in URLs or logs. Every mutation is audited (who/what/when); purging a patient redacts
-their PII everywhere, including the audit trail, while keeping anonymized schedule history.
-See CONTRACT.md for details.
+Patient data is minimized (name, file number, treatment frequency, schedule history, plus two
+bounded free-text fields — scheduling preferences and archive motif — nothing clinical). PII
+fields, free text included, are KMS-encrypted at the application level before hitting DynamoDB.
+PII never appears in URLs or logs. Every mutation is audited (who/what/when); purging a patient
+nulls every free-form note, hard-deletes their attribute-change history, and redacts their PII
+everywhere else, while keeping anonymized schedule history. See docs/CONTRACT.md and
+docs/SECURITY.md (Law 25 rationale for the free-text change) for details.
 
 ## Prerequisites
 

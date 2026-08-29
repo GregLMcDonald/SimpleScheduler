@@ -85,10 +85,14 @@ export function PrintPage() {
     return map;
   }, [holidays]);
 
-  const roster = useMemo(
-    () => sortPatientsByName(patients.filter((p) => p.status === 'actif')),
-    [patients],
-  );
+  // Roster: only patients with at least one assignment in the printed range
+  // (purged ones excluded — they have no name or file number to list).
+  const roster = useMemo(() => {
+    const scheduledIds = new Set(slots.map((s) => s.patientId));
+    return sortPatientsByName(
+      patients.filter((p) => p.status !== 'supprime' && scheduledIds.has(p.id)),
+    );
+  }, [patients, slots]);
 
   return (
     <div>
@@ -189,9 +193,9 @@ export function PrintPage() {
           })}
 
           <section className="print-roster">
-            <h2>Patients actifs</h2>
+            <h2>Patients à l’horaire</h2>
             {roster.length === 0 ? (
-              <p>Aucun patient actif.</p>
+              <p>Aucun patient à l’horaire pour cette période.</p>
             ) : (
               <table className="print-table">
                 <thead>

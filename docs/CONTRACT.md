@@ -284,7 +284,8 @@ API base for the SPA is always relative `/api` (same origin). For local dev, Vit
   print date ("Imprimé le <date longue fr-CA>"); renders a print-optimized layout:
   one grid per week (cells: "Prénom Nom" + file number — print is the ONLY place file numbers
   appear with names), week doctor shown by each week table, férié days marked, then a
-  "Patients actifs" block (name, file number, frequency), and the `infoBlock`. `@media print`
+  "Patients à l’horaire" block listing only the patients with at least one assignment in the
+  printed range (name, file number, frequency; purged excluded), and the `infoBlock`. `@media print`
   stylesheet, "Imprimer" → `window.print()`.
 - **Historique** — filterable event log. Filter bar: Patient (searchable select, "Prénom Nom"
   fr-CA alphabetical; purged patients listed as "Patient supprimé (le <date>)"), Utilisateur

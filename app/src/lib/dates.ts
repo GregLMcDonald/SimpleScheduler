@@ -80,6 +80,17 @@ export function formatDayMonth(d: Date | string): string {
 
 const shortWeekdayFmt = new Intl.DateTimeFormat('fr-CA', { weekday: 'short' });
 
+const shortDayMonthNameFmt = new Intl.DateTimeFormat('fr-CA', {
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+});
+
+/** "lun. 14 sept." — abbreviated column header (print) */
+export function formatShortDayMonthName(d: Date | string): string {
+  return shortDayMonthNameFmt.format(typeof d === 'string' ? parseIsoDate(d) : d);
+}
+
 /** "lun. 31/08" — compact column header */
 export function formatShortDayMonth(d: Date | string): string {
   const date = typeof d === 'string' ? parseIsoDate(d) : d;

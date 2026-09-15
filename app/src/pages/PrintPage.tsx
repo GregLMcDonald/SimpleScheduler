@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useApi } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { ErrorBox, Loading } from '../components/Feedback';
-import { PatientSubline } from '../components/PatientSubline';
 import {
   addDays,
-  formatDayMonth,
   formatDdMm,
+  formatShortDayMonthName,
   formatLongDate,
   mondayOf,
   parseIsoDate,
@@ -14,7 +14,7 @@ import {
   weekLabel,
   weekdaysOf,
 } from '../lib/dates';
-import { formatFrequency, patientFullName, sortPatientsByName } from '../lib/patients';
+import { formatFrequencyCompact, patientFullName, sortPatientsByName } from '../lib/patients';
 import { loadPref, savePref } from '../lib/prefs';
 import type { Holiday, Patient, SlotAssignment, SlotId, WeekInfo } from '../types';
 
@@ -35,9 +35,14 @@ function errMessage(err: unknown): string {
 export function PrintPage() {
   const api = useApi();
   const { sub } = useAuth();
+  // Deep link: /impression?semaines=2 overrides (and seeds) the saved week count.
+  const [searchParams] = useSearchParams();
+  const weeksParam = searchParams.get('semaines');
   // Default: the current week (the printout is usually made mid-week for the days ahead)
   const [startIso, setStartIso] = useState(() => toIsoDate(mondayOf(new Date())));
-  const [weeks, setWeeks] = useState(() => parsePrintWeeks(loadPref(sub, PRINT_WEEKS_PREF)));
+  const [weeks, setWeeks] = useState(() =>
+    parsePrintWeeks(weeksParam ?? loadPref(sub, PRINT_WEEKS_PREF)),
+  );
 
   function changeWeeks(n: number) {
     setWeeks(n);
@@ -112,6 +117,14 @@ export function PrintPage() {
 
   const txDate = (iso: string | null) => (iso ? formatDdMm(iso) : '—');
 
+  // Second roster line: file number, attending physician, preferences — flowed
+  // with bullet separators so a row stays two lines whenever possible.
+  const rosterDetails = (p: Patient) =>
+    [p.fileNumber, p.attendingPhysician, p.preferences]
+      .map((s) => s?.trim() ?? '')
+      .filter((s) => s.length > 0)
+      .join(' • ');
+
   return (
     <div>
       <div className="page-header no-print">
@@ -172,7 +185,7 @@ export function PrintPage() {
                         const holiday = holidayMap.get(iso);
                         return (
                           <th key={iso}>
-                            {formatDayMonth(day)}
+                            {formatShortDayMonthName(day)}
                             {holiday && (
                               <span className="print-holiday">{holiday.label}</span>
                             )}
@@ -219,8 +232,7 @@ export function PrintPage() {
                 <thead>
                   <tr>
                     <th>Nom</th>
-                    <th>N° dossier</th>
-                    <th>Fréquence</th>
+                    <th>Fréq.</th>
                     <th>Tx dern.</th>
                     <th>Tx proch.</th>
                   </tr>
@@ -230,10 +242,11 @@ export function PrintPage() {
                     <tr key={p.id}>
                       <td className="print-roster-name">
                         <span className="print-name">{patientFullName(p)}</span>
-                        <PatientSubline patient={p} />
+                        {rosterDetails(p) && (
+                          <span className="print-roster-details">{rosterDetails(p)}</span>
+                        )}
                       </td>
-                      <td>{p.fileNumber}</td>
-                      <td>{formatFrequency(p.frequency)}</td>
+                      <td className="print-freq">{formatFrequencyCompact(p.frequency)}</td>
                       <td className="print-tx">{txDate(p.lastTreatment)}</td>
                       <td className="print-tx">{txDate(p.nextTreatment)}</td>
                     </tr>

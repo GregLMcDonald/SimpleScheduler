@@ -9,6 +9,11 @@ export function formatFrequency(f: Frequency): string {
   return `${f.times} fois / ${f.perWeeks} semaines`;
 }
 
+/** "1 / 3 sem." or "4 / sem." — compact print form. */
+export function formatFrequencyCompact(f: Frequency): string {
+  return f.perWeeks === 1 ? `${f.times} / sem.` : `${f.times} / ${f.perWeeks} sem.`;
+}
+
 /** "3:1" — X treatments per period of Y weeks (compact form). */
 export function formatFrequencyRatio(f: Frequency): string {
   return `${f.times}:${f.perWeeks}`;

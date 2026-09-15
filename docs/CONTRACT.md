@@ -303,12 +303,15 @@ API base for the SPA is always relative `/api` (same origin). For local dev, Vit
   `archiveReason`.
 - **Impression** — pick start week + number of weeks (1–4); the document header shows the
   print date ("Imprimé le <date longue fr-CA>"); renders a print-optimized layout:
-  one grid per week (cells: "Prénom Nom"), week doctor shown by each week table, férié days
-  marked, then a "Patients actifs" block listing EVERY actif patient (not only those scheduled
-  in the printed range), sorted by family name, with columns: Nom (full name and, underneath in
-  discreet text, `attendingPhysician` and `preferences` when set), N° dossier, Fréquence,
-  Tx dern. (`lastTreatment`) and Tx proch. (`nextTreatment`) as "JJ/MM" or "—", and the
-  `infoBlock`. `@media print`
+  one grid per week (column headers abbreviated "lun. 14 sept."; cells: "Prénom Nom"), week
+  doctor shown by each week table, férié days marked, then a "Patients actifs" block listing
+  EVERY actif patient (not only those scheduled in the printed range), sorted by family name,
+  with columns: Nom (bold full name, then ONE flowed line "dossier • médecin traitant •
+  préférences", parts omitted when empty), Fréq. ("1 / 3 sem.", "4 / sem."), Tx dern.
+  (`lastTreatment`) and Tx proch. (`nextTreatment`) as "JJ/MM" or "—", and the `infoBlock`.
+  Layout is dense on purpose: two weeks plus ~8 roster rows must fit one Letter page. Header
+  rows carry a heavy bottom rule as well as a tint, because mobile browsers commonly drop
+  background colours when printing. `@media print`
   stylesheet, "Imprimer" → `window.print()`.
 - **Historique** — filterable event log, ONE layout for every mode: a compact list, newest
   first, of (date + time · actor initials · summary with the patient badge when relevant ·

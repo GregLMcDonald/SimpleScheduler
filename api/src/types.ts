@@ -8,6 +8,8 @@ export interface Patient {
   firstName: string | null;
   lastName: string | null;
   fileNumber: string | null;
+  /** "Médecin traitant" — free text, encrypted at rest; "" = unset, null iff purged. */
+  attendingPhysician: string | null;
   /** Free-text scheduling preferences (PII, encrypted at rest); "" = unset, null iff purged. */
   preferences: string | null;
   /** French rendering of the archive motif(s); non-null only while status === 'archive'. */
@@ -45,7 +47,12 @@ export interface WeekInfo {
 
 export interface Settings {
   infoBlock: string;
+  /** "Médecin de la semaine" select options, in display order; [] = none configured. */
+  doctors: string[];
 }
+
+export const DOCTORS_MAX = 50;
+export const DOCTOR_NAME_MAX = 120;
 
 export interface AuditEntry {
   id: string;
@@ -87,7 +94,7 @@ export function isArchiveReasonCode(s: unknown): s is ArchiveReasonCode {
   return typeof s === 'string' && (ARCHIVE_REASON_CODES as readonly string[]).includes(s);
 }
 
-/** Cap for free-text PII fields (preferences, archive otherText) — keeps the KMS plaintext small. */
+/** Cap for free-text PII fields (attendingPhysician, preferences, archive otherText) — keeps the KMS plaintext small. */
 export const FREE_TEXT_MAX = 500;
 
 /** Hono environment: variables attached by middleware. */

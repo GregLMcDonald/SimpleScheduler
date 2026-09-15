@@ -33,6 +33,9 @@ interface Patient {
   firstName: string | null;      // null iff status === 'supprime' (purged)
   lastName: string | null;       // idem
   fileNumber: string | null;     // idem — file number is PII, purged too
+  attendingPhysician: string | null; // "Médecin traitant" — free text (name of the referring
+                                 // physician); stored inside the encrypted blob; "" = unset;
+                                 // null iff purged. Max 500 chars.
   preferences: string | null;    // free text, scheduling preferences ONLY (logistics, no clinical
                                  // info); PII → stored inside the encrypted blob; "" = unset;
                                  // null iff purged. Max 500 chars.
@@ -63,10 +66,19 @@ interface SlotAssignment {
 interface Holiday { date: string; label: string }   // "Férié" — styling only, does NOT block scheduling
 
 interface WeekInfo { weekStart: string; doctor: string }  // weekStart = a Monday (YYYY-MM-DD);
-                                                          // doctor = free-text name of the physician
-                                                          // covering that week ("" = unset)
+                                                          // doctor = display name of the physician
+                                                          // covering that week ("" = unset). Stored as
+                                                          // plain text: the SPA "stamps" the chosen
+                                                          // Settings.doctors label into it, so a
+                                                          // later rename/removal of the option never
+                                                          // rewrites past weeks.
 
-interface Settings { infoBlock: string }            // fixed text printed for the surgical team
+interface Settings {
+  infoBlock: string;             // fixed text printed for the surgical team
+  doctors: string[];             // configurable "Médecin de la semaine" options, in display
+                                 // order; unique, trimmed, non-empty, ≤ 120 chars each, ≤ 50
+                                 // entries; [] when unset (legacy items lack the attribute)
+}
 
 interface AuditEntry {
   id: string;
@@ -125,7 +137,7 @@ interface AppUser {
    archive/reactivate history — i.e. changes to patient attributes, motifs included) are
    **hard-deleted**; entries with entityType `slot` (appointment history) are kept with their
    encrypted `detail` attribute removed.
-2. Patient item: firstName/lastName/fileNumber/preferences/archiveReason set to null
+2. Patient item: firstName/lastName/fileNumber/attendingPhysician/preferences/archiveReason set to null
    (encrypted blob removed — this nulls every free-form note), note cleared, status
    `supprime`, `deletedAt` set.
 3. One new audit entry: action `patient.purge`, summary "Patient supprimé" (no PII) — written
@@ -146,7 +158,7 @@ with appropriate 4xx/5xx. 401 for missing/invalid token.
 |---|---|---|
 | GET `/api/patients` | — | `Patient[]` — ALL patients incl. archive/supprime (SPA filters) |
 | GET `/api/patients/:id` | — | `Patient` (single, with computed lastTreatment/nextTreatment) |
-| POST `/api/patients` | `{firstName, lastName, fileNumber, frequency, preferences?, note?}` | `Patient` (201) |
+| POST `/api/patients` | `{firstName, lastName, fileNumber, frequency, attendingPhysician?, preferences?, note?}` | `Patient` (201) |
 | PUT `/api/patients/:id` | any subset of the POST fields | `Patient` |
 | POST `/api/patients/:id/archive` | `{reasons: ArchiveReasonCode[], otherText?}` (see Archive semantics) | `Patient` |
 | POST `/api/patients/:id/reactivate` | — | `Patient` |
@@ -161,7 +173,7 @@ with appropriate 4xx/5xx. 401 for missing/invalid token.
 | PUT `/api/holidays` | `{date, label}` | `Holiday` |
 | DELETE `/api/holidays` | `{date}` | `{ok: true}` |
 | GET `/api/settings` | — | `Settings` |
-| PUT `/api/settings` | `{infoBlock}` | `Settings` |
+| PUT `/api/settings` | `{infoBlock?, doctors?}` — any subset; omitted fields keep their value | `Settings` |
 | GET `/api/audit?limit=50&cursor=<opaque>` | — | `{entries: AuditEntry[], cursor: string \| null}` (desc) |
 | GET `/api/audit?date=YYYY-MM-DD` | — | `{entries: AuditEntry[]}` — all entries whose timestamp falls on that date, ASCENDING (chronological); `date` and `cursor` are mutually exclusive |
 | GET `/api/users` | — | `AppUser[]` (active users with initials merged from USER# items, then soft-deleted tombstones flagged `deleted: true`) |
@@ -187,7 +199,7 @@ PITR enabled. SSE with the customer-managed KMS key.
 
 | Entity | pk | sk | gsi1pk | gsi1sk | notes |
 |---|---|---|---|---|---|
-| Patient | `PATIENT#<id>` | `META` | `PATIENT` | `<id>` | `enc` attr = KMS ciphertext (base64) of JSON `{firstName,lastName,fileNumber,preferences?,archiveReasonCodes?,archiveReason?}`; removed on purge. Older ciphertexts lack the optional fields — readers default them (absence-tolerant, no migration; blobs upgrade on next re-encrypt) |
+| Patient | `PATIENT#<id>` | `META` | `PATIENT` | `<id>` | `enc` attr = KMS ciphertext (base64) of JSON `{firstName,lastName,fileNumber,attendingPhysician?,preferences?,archiveReasonCodes?,archiveReason?}`; removed on purge. Older ciphertexts lack the optional fields — readers default them (absence-tolerant, no migration; blobs upgrade on next re-encrypt) |
 | Slot | `SLOT#<date>` | `<slotId>` | `PATSLOT#<patientId>` | `<date>#<slotId>` | |
 | Holiday | `HOLIDAY#<date>` | `META` | `HOLIDAY` | `<date>` | |
 | Week | `WEEK#<monday>` | `META` | `WEEK` | `<monday>` | attr `doctor` (S); range query on gsi1 like holidays |
@@ -207,11 +219,11 @@ API issues one `Query pk = SLOT#<date>` per weekday in range, in parallel (a pri
   POST/PUT bodies only.
 - API logging: log method, path, status, actor, latency. Never log request/response bodies.
 - Audit `summary` is PII-free by construction; PII lives only in `detail`/`encDetail`.
-- Free-text patient fields (`preferences`, archive `otherText`) are PII by assumption: they are
+- Free-text patient fields (`attendingPhysician`, `preferences`, archive `otherText`) are PII by assumption: they are
   KMS-encrypted inside `enc`/`encDetail` before DynamoDB, capped at 500 chars, intended for
   scheduling logistics (not clinical notes), and nulled by purge (see SECURITY.md for the
   Law 25 rationale). The audit diff for a preferences change is the value-free
-  "Préférences modifiées".
+  "Préférences modifiées"; the diff for the attending physician is "Médecin traitant modifié".
 - localStorage holds display preferences only, namespaced per user by Cognito `sub`
   (`horaire.<sub>.<pref>`) — a UUID, never an email, never patient data.
 
@@ -245,8 +257,13 @@ API base for the SPA is always relative `/api` (same origin). For local dev, Vit
   writes 'planifie'). Today's column is visually highlighted when it's a weekday.
   Navigation ‹/› moves the FIRST displayed week by one week; "Aujourd'hui" makes the current
   week the first. No standalone "Semaine du …" label in the controls row; each grid carries its
-  own small week heading ("Semaine du <date>") with the week's doctor right-aligned — an
-  inline-editable text field (PUT /api/weeks). One GET /api/schedule fetch covers the whole
+  own small week heading ("Semaine du <date>") with the week's doctor right-aligned. When the
+  week has no doctor, a `<select>` ("Médecin de la semaine…") lists `Settings.doctors`; picking
+  one saves immediately (PUT /api/weeks with the option label). When a doctor is set, the name
+  shows with a pencil; the pencil swaps in the same select (current value preselected — a
+  legacy free-text value that matches no option appears as a disabled first entry — plus an
+  "Effacer" entry that clears the week). Escape/blur cancels. If no options are configured yet,
+  the select is replaced by the former free-text input. One GET /api/schedule fetch covers the whole
   visible range (≤ 4 weeks, under the 55-day API cap).
   Assignment interaction: tap an empty slot to select it, then tap a patient row in the
   "Patients actifs" palette below the grids → assigned. Rows can also be dragged (long-press
@@ -266,8 +283,12 @@ API base for the SPA is always relative `/api` (same origin). For local dev, Vit
   scheduling there is NOT blocked, and there are NO holiday set/remove actions on this screen —
   holidays are managed in Réglages. Slots of purged patients show "Supprimé le <date>".
 - **Patients** — roster table (actif by default, toggle for archived): single "Nom" column with
-  full name as "Prénom Nom", plus N° dossier and Fréquence. No note field anywhere (API keeps
-  accepting it; UI drops it). The create/edit form includes an optional "Préférences" textarea
+  the full name and, underneath in a smaller, lighter style, the `attendingPhysician` and
+  `preferences` when set (same rendering as the palette card, minus the file number), plus
+  N° dossier and Fréquence. Clicking anywhere on a row opens the edit dialog (same as
+  "Modifier"). No note field anywhere (API keeps
+  accepting it; UI drops it). The create/edit form includes an optional "Médecin traitant"
+  text input, an optional "Préférences" textarea
   (≤ 500 chars) and, on CREATE only, an optional "Premier traitement" block (weekday date +
   slot): the SPA then calls POST /api/patients followed by PUT /api/schedule/slot (status
   'donne' when the date is today or earlier, else 'planifie') so `lastTreatment` is meaningful
@@ -282,10 +303,12 @@ API base for the SPA is always relative `/api` (same origin). For local dev, Vit
   `archiveReason`.
 - **Impression** — pick start week + number of weeks (1–4); the document header shows the
   print date ("Imprimé le <date longue fr-CA>"); renders a print-optimized layout:
-  one grid per week (cells: "Prénom Nom" + file number — print is the ONLY place file numbers
-  appear with names), week doctor shown by each week table, férié days marked, then a
-  "Patients à l’horaire" block listing only the patients with at least one assignment in the
-  printed range (name, file number, frequency; purged excluded), and the `infoBlock`. `@media print`
+  one grid per week (cells: "Prénom Nom"), week doctor shown by each week table, férié days
+  marked, then a "Patients actifs" block listing EVERY actif patient (not only those scheduled
+  in the printed range), sorted by family name, with columns: Nom (full name and, underneath in
+  discreet text, `attendingPhysician` and `preferences` when set), N° dossier, Fréquence,
+  Tx dern. (`lastTreatment`) and Tx proch. (`nextTreatment`) as "JJ/MM" or "—", and the
+  `infoBlock`. `@media print`
   stylesheet, "Imprimer" → `window.print()`.
 - **Historique** — filterable event log. Filter bar: Patient (searchable select, "Prénom Nom"
   fr-CA alphabetical; purged patients listed as "Patient supprimé (le <date>)"), Utilisateur
@@ -310,7 +333,9 @@ API base for the SPA is always relative `/api` (same origin). For local dev, Vit
   irrelevant), from GET /api/patients/:id/audit + /history. Includes a "Voir dans l'historique"
   link deep-linking to the Historique page pre-filtered on that patient
   (`/historique?patient=<id>` — a UUID, not PII).
-- **Réglages** — edit infoBlock; user list (email, initials — editable inline via
+- **Réglages** — edit infoBlock; "Médecins de la semaine" section: ordered list of names
+  (add / remove, saved via PUT /api/settings `{doctors}`) that feeds the Horaire select —
+  removing a name never alters weeks already stamped with it; user list (email, initials — editable inline via
   PUT /api/users/initials —, statut, date) + "Inviter" (email) + per-user "Supprimer" action
   with a French confirm dialog (explains the account is removed, the email can be re-invited,
   and history keeps showing their initials/email); soft-deleted users hidden behind an

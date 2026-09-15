@@ -15,10 +15,11 @@ from leaking, and maps onto Québec's Law 25 principles where noted.
 - **Free-text fields — the 2026-08 posture change.** The original plan admitted no free
   text at all (the note field was removed from the UI so a dataset that never contained
   sensitive detail could not leak it). Clinical practice pushed back: physicians need a
-  per-patient "Préférences" field (scheduling logistics shown in the palette) and a
+  per-patient "Préférences" field (scheduling logistics shown in the palette), a
+  "Médecin traitant" field (the referring physician's name, added 2026-09) and a
   required "motif d'archivage" (why treatment ended) to manage treatment and use slots
   efficiently. These were added deliberately, with the risk bounded rather than avoided:
-  - Both fields are **KMS-encrypted at the application layer** before DynamoDB (inside the
+  - All three fields are **KMS-encrypted at the application layer** before DynamoDB (inside the
     same `enc` blob as the names / `encDetail` on audit entries) — never stored, logged,
     or indexed in cleartext, never in URLs, and capped at 500 characters.
   - The UI frames them as **logistics, not clinical notes**; physicians remain responsible

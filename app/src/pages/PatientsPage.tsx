@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { ArchiveDialog } from '../components/ArchiveDialog';
 import { Modal } from '../components/Modal';
 import { ErrorBox, Loading } from '../components/Feedback';
-import { formatDateTime, formatLongDate, parseIsoDate, toIsoDate } from '../lib/dates';
+import { PatientFormDialog } from '../components/PatientFormDialog';
+import { PatientSubline } from '../components/PatientSubline';
+import { formatDateTime, formatLongDate } from '../lib/dates';
 import {
   formatFrequencyRatio,
   loadPatientSort,
@@ -17,14 +19,7 @@ import {
   type PatientSort,
 } from '../lib/patients';
 import { actorLabel, initialsByEmail } from '../lib/users';
-import type {
-  AppUser,
-  ArchiveReasonCode,
-  AuditEntry,
-  Patient,
-  SlotAssignment,
-  SlotId,
-} from '../types';
+import type { AppUser, ArchiveReasonCode, AuditEntry, Patient, SlotAssignment } from '../types';
 
 const AUDIT_ACTION_LABELS: Record<string, string> = {
   'patient.create': 'Créé',
@@ -36,43 +31,6 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Une erreur inattendue est survenue.';
-}
-
-interface FormState {
-  id: string | null; // null = creation
-  firstName: string;
-  lastName: string;
-  fileNumber: string;
-  times: string;
-  perWeeks: string;
-  preferences: string;
-  // Optional first assignment (creation only) so lastTreatment is meaningful
-  // from the start; the SPA chains POST /patients + PUT /schedule/slot.
-  firstDate: string; // '' = none
-  firstSlot: SlotId | '';
-}
-
-const EMPTY_FORM: FormState = {
-  id: null,
-  firstName: '',
-  lastName: '',
-  fileNumber: '',
-  times: '3',
-  perWeeks: '1',
-  preferences: '',
-  firstDate: '',
-  firstSlot: '',
-};
-
-const SLOT_CHOICES: readonly [SlotId, string][] = [
-  ['R1', 'Régulier 1'],
-  ['R2', 'Régulier 2'],
-  ['DEP', 'Dépannage'],
-];
-
-function isWeekdayIso(iso: string): boolean {
-  const day = parseIsoDate(iso).getDay();
-  return day >= 1 && day <= 5;
 }
 
 type HistoryItem =
@@ -95,8 +53,8 @@ export function PatientsPage() {
     setSort(mode);
     savePatientSort(sub, mode);
   }
-  const [form, setForm] = useState<FormState | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  // Create/edit dialog: undefined = closed, null = creation, Patient = edition
+  const [form, setForm] = useState<Patient | null | undefined>(undefined);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [historyFor, setHistoryFor] = useState<Patient | null>(null);
   const [historyItems, setHistoryItems] = useState<HistoryItem[] | null>(null);
@@ -166,83 +124,14 @@ export function PatientsPage() {
     }
   }
 
-  function openEdit(p: Patient) {
-    setFormError(null);
-    setForm({
-      id: p.id,
-      firstName: p.firstName ?? '',
-      lastName: p.lastName ?? '',
-      fileNumber: p.fileNumber ?? '',
-      times: String(p.frequency.times),
-      perWeeks: String(p.frequency.perWeeks),
-      preferences: p.preferences ?? '',
-      firstDate: '',
-      firstSlot: '',
-    });
-  }
-
-  async function submitForm(e: FormEvent) {
-    e.preventDefault();
-    if (!form) return;
-    const times = Number(form.times);
-    const perWeeks = Number(form.perWeeks);
-    if (!Number.isInteger(times) || times < 1) {
-      setFormError('La fréquence doit être d’au moins 1 fois.');
-      return;
-    }
-    if (!Number.isInteger(perWeeks) || perWeeks < 1) {
-      setFormError('Le nombre de semaines doit être d’au moins 1.');
-      return;
-    }
-    const isCreation = !form.id;
-    const wantsFirstSlot = isCreation && (form.firstDate !== '' || form.firstSlot !== '');
-    if (wantsFirstSlot) {
-      if (form.firstDate === '' || form.firstSlot === '') {
-        setFormError('Premier traitement : indiquez la date ET la case.');
-        return;
-      }
-      if (!isWeekdayIso(form.firstDate)) {
-        setFormError('Premier traitement : la date doit être un jour de semaine (lundi à vendredi).');
-        return;
-      }
-    }
-    setFormError(null);
-    setBusy(true);
-    try {
-      const body = {
-        firstName: form.firstName.trim(),
-        lastName: form.lastName.trim(),
-        fileNumber: form.fileNumber.trim(),
-        frequency: { times, perWeeks },
-        preferences: form.preferences.trim(),
-      };
-      if (form.id) {
-        await api.updatePatient(form.id, body);
-      } else {
-        const created = await api.createPatient(body);
-        if (wantsFirstSlot && form.firstSlot !== '') {
-          // Past or today → 'donne' so lastTreatment reflects it immediately.
-          const status = form.firstDate <= toIsoDate(new Date()) ? 'donne' : 'planifie';
-          try {
-            await api.putSlot({
-              date: form.firstDate,
-              slot: form.firstSlot,
-              patientId: created.id,
-              status,
-            });
-          } catch (err) {
-            // The patient IS created — report the failed assignment, don't undo.
-            setActionError(`Patient créé, mais l’attribution du premier traitement a échoué : ${errMessage(err)}`);
-          }
-        }
-      }
-      setForm(null);
-      await load();
-    } catch (err) {
-      setFormError(errMessage(err));
-    } finally {
-      setBusy(false);
-    }
+  function onPatientSaved(saved: Patient, warning: string | null) {
+    setForm(undefined);
+    setActionError(warning);
+    setPatients((ps) =>
+      ps.some((p) => p.id === saved.id) ? ps.map((p) => (p.id === saved.id ? saved : p)) : [...ps, saved],
+    );
+    // The API copy is authoritative (lastTreatment/nextTreatment) — resync silently.
+    void load();
   }
 
   async function confirmArchive(body: { reasons: ArchiveReasonCode[]; otherText?: string }) {
@@ -301,10 +190,7 @@ export function PatientsPage() {
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => {
-              setFormError(null);
-              setForm({ ...EMPTY_FORM });
-            }}
+            onClick={() => setForm(null)}
           >
             + Ajouter un patient
           </button>
@@ -361,19 +247,27 @@ export function PatientsPage() {
             </thead>
             <tbody>
               {visible.map((p) => (
-                <tr key={p.id} className={p.status === 'archive' ? 'row-archived' : undefined}>
+                <tr
+                  key={p.id}
+                  className={`row-clickable${p.status === 'archive' ? ' row-archived' : ''}`}
+                  // Row click = "Modifier"; the actions cell stops propagation.
+                  onClick={() => setForm(p)}
+                >
                   <td className="name-cell">
-                    {patientDisplayName(p, sort)}
-                    {p.status === 'archive' && (
-                      <span className="badge badge-archived">Archivé</span>
-                    )}
+                    <span className="name-main">
+                      {patientDisplayName(p, sort)}
+                      {p.status === 'archive' && (
+                        <span className="badge badge-archived">Archivé</span>
+                      )}
+                    </span>
+                    <PatientSubline patient={p} />
                     {p.status === 'archive' && p.archiveReason && (
                       <div className="archive-reason-note">{p.archiveReason}</div>
                     )}
                   </td>
                   <td>{p.fileNumber}</td>
                   <td>{formatFrequencyRatio(p.frequency)}</td>
-                  <td className="actions-cell">
+                  <td className="actions-cell" onClick={(e) => e.stopPropagation()}>
                     <div className="row-menu-anchor">
                       <button
                         type="button"
@@ -395,7 +289,7 @@ export function PatientsPage() {
                             role="menuitem"
                             onClick={() => {
                               setMenuFor(null);
-                              openEdit(p);
+                              setForm(p);
                             }}
                           >
                             Modifier
@@ -462,120 +356,8 @@ export function PatientsPage() {
         </div>
       )}
 
-      {form && (
-        <Modal
-          title={form.id ? 'Modifier le patient' : 'Ajouter un patient'}
-          onClose={() => setForm(null)}
-          width={520}
-        >
-          <form onSubmit={submitForm}>
-            {formError && <ErrorBox message={formError} />}
-            <div className="field-row">
-              <label className="field">
-                <span>Prénom</span>
-                <input
-                  type="text"
-                  value={form.firstName}
-                  onChange={(e) => setForm({ ...form, firstName: e.target.value })}
-                  required
-                  autoFocus
-                />
-              </label>
-              <label className="field">
-                <span>Nom</span>
-                <input
-                  type="text"
-                  value={form.lastName}
-                  onChange={(e) => setForm({ ...form, lastName: e.target.value })}
-                  required
-                />
-              </label>
-            </div>
-            <label className="field">
-              <span>N° dossier</span>
-              <input
-                type="text"
-                value={form.fileNumber}
-                onChange={(e) => setForm({ ...form, fileNumber: e.target.value })}
-                required
-              />
-            </label>
-            <div className="field">
-              <span>Fréquence</span>
-              <div className="frequency-inputs">
-                <input
-                  type="number"
-                  min={1}
-                  value={form.times}
-                  onChange={(e) => setForm({ ...form, times: e.target.value })}
-                  aria-label="Nombre de fois"
-                  required
-                />
-                <span>fois par</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={form.perWeeks}
-                  onChange={(e) => setForm({ ...form, perWeeks: e.target.value })}
-                  aria-label="Nombre de semaines"
-                  required
-                />
-                <span>semaine(s)</span>
-              </div>
-            </div>
-            <label className="field">
-              <span>Préférences (facultatif)</span>
-              <textarea
-                value={form.preferences}
-                onChange={(e) => setForm({ ...form, preferences: e.target.value })}
-                maxLength={500}
-                rows={2}
-                placeholder="Préférences d’horaire — visibles dans la palette"
-              />
-            </label>
-            {!form.id && (
-              <fieldset className="first-slot">
-                <legend>Premier traitement (facultatif)</legend>
-                <div className="field-row">
-                  <label className="field">
-                    <span>Date</span>
-                    <input
-                      type="date"
-                      value={form.firstDate}
-                      onChange={(e) => setForm({ ...form, firstDate: e.target.value })}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Case</span>
-                    <select
-                      value={form.firstSlot}
-                      onChange={(e) => setForm({ ...form, firstSlot: e.target.value as SlotId | '' })}
-                    >
-                      <option value="">—</option>
-                      {SLOT_CHOICES.map(([id, label]) => (
-                        <option key={id} value={id}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-                <p className="section-hint">
-                  Une date passée est enregistrée comme traitement donné (Tx Dern.), une date
-                  future comme traitement planifié.
-                </p>
-              </fieldset>
-            )}
-            <div className="modal-actions">
-              <button type="button" className="btn btn-secondary" onClick={() => setForm(null)}>
-                Annuler
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={busy}>
-                {busy ? 'Enregistrement…' : 'Enregistrer'}
-              </button>
-            </div>
-          </form>
-        </Modal>
+      {form !== undefined && (
+        <PatientFormDialog patient={form} onSaved={onPatientSaved} onClose={() => setForm(undefined)} />
       )}
 
       {historyFor && (

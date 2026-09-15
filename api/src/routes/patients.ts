@@ -33,6 +33,7 @@ interface Pii {
   firstName: string;
   lastName: string;
   fileNumber: string;
+  attendingPhysician?: string;
   preferences?: string;
   archiveReasonCodes?: ArchiveReasonCode[];
   archiveReason?: string;
@@ -96,6 +97,7 @@ async function itemToPatient(item: PatientItem, today = torontoToday()): Promise
     firstName: pii?.firstName ?? null,
     lastName: pii?.lastName ?? null,
     fileNumber: pii?.fileNumber ?? null,
+    attendingPhysician: pii ? (pii.attendingPhysician ?? '') : null,
     preferences: pii ? (pii.preferences ?? '') : null,
     archiveReason: item.status === 'archive' ? (pii?.archiveReason ?? null) : null,
     frequency: item.frequency,
@@ -106,6 +108,14 @@ async function itemToPatient(item: PatientItem, today = torontoToday()): Promise
     lastTreatment,
     nextTreatment,
   };
+}
+
+/** Validates an optional free-text body field; returns a French error message or null. */
+function freeTextError(label: string, v: unknown): string | null {
+  if (v === undefined) return null;
+  if (typeof v !== 'string') return `${label} invalide`;
+  if (v.trim().length > FREE_TEXT_MAX) return `${label} trop long (maximum ${FREE_TEXT_MAX} caractères)`;
+  return null;
 }
 
 export async function getPatientItem(id: string): Promise<PatientItem | null> {
@@ -153,13 +163,15 @@ patients.post('/', async (c) => {
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return c.json({ error: 'Corps de requête invalide' }, 400);
 
-  const { firstName, lastName, fileNumber, frequency, preferences, note } = body;
+  const { firstName, lastName, fileNumber, frequency, attendingPhysician, preferences, note } = body;
   if (!isNonEmptyString(firstName) || !isNonEmptyString(lastName) || !isNonEmptyString(fileNumber)) {
     return c.json({ error: 'Prénom, nom et numéro de dossier sont requis' }, 400);
   }
   if (!isValidFrequency(frequency)) {
     return c.json({ error: 'Fréquence invalide (fois et semaines ≥ 1)' }, 400);
   }
+  const physicianErr = freeTextError('Médecin traitant', attendingPhysician);
+  if (physicianErr) return c.json({ error: physicianErr }, 400);
   if (preferences !== undefined && typeof preferences !== 'string') {
     return c.json({ error: 'Préférences invalides' }, 400);
   }
@@ -176,6 +188,7 @@ patients.post('/', async (c) => {
     firstName: firstName.trim(),
     lastName: lastName.trim(),
     fileNumber: fileNumber.trim(),
+    attendingPhysician: typeof attendingPhysician === 'string' ? attendingPhysician.trim() : '',
     preferences: typeof preferences === 'string' ? preferences.trim() : '',
   };
   const enc = await encryptString(JSON.stringify(pii));
@@ -220,7 +233,7 @@ patients.put('/:id', async (c) => {
     return c.json({ error: 'Impossible de modifier un patient supprimé' }, 409);
   }
 
-  const { firstName, lastName, fileNumber, frequency, preferences, note } = body;
+  const { firstName, lastName, fileNumber, frequency, attendingPhysician, preferences, note } = body;
   for (const [label, v] of [
     ['Prénom', firstName],
     ['Nom', lastName],
@@ -233,6 +246,8 @@ patients.put('/:id', async (c) => {
   if (frequency !== undefined && !isValidFrequency(frequency)) {
     return c.json({ error: 'Fréquence invalide (fois et semaines ≥ 1)' }, 400);
   }
+  const physicianErr = freeTextError('Médecin traitant', attendingPhysician);
+  if (physicianErr) return c.json({ error: physicianErr }, 400);
   if (preferences !== undefined && typeof preferences !== 'string') {
     return c.json({ error: 'Préférences invalides' }, 400);
   }
@@ -250,6 +265,10 @@ patients.put('/:id', async (c) => {
     firstName: isNonEmptyString(firstName) ? firstName.trim() : oldPii.firstName,
     lastName: isNonEmptyString(lastName) ? lastName.trim() : oldPii.lastName,
     fileNumber: isNonEmptyString(fileNumber) ? fileNumber.trim() : oldPii.fileNumber,
+    attendingPhysician:
+      typeof attendingPhysician === 'string'
+        ? attendingPhysician.trim()
+        : (oldPii.attendingPhysician ?? ''),
     preferences: preferences !== undefined ? preferences.trim() : (oldPii.preferences ?? ''),
   };
   const newFrequency = frequency !== undefined && isValidFrequency(frequency)
@@ -265,6 +284,7 @@ patients.put('/:id', async (c) => {
     changes.push(`Fréquence: ${formatFrequency(item.frequency)} → ${formatFrequency(newFrequency)}`);
   }
   // Value-free by design: the old→new text would bloat the encrypted diff (CONTRACT.md).
+  if (newPii.attendingPhysician !== (oldPii.attendingPhysician ?? '')) changes.push('Médecin traitant modifié');
   if (newPii.preferences !== (oldPii.preferences ?? '')) changes.push('Préférences modifiées');
   if (newNote !== item.note) changes.push('Note modifiée');
 

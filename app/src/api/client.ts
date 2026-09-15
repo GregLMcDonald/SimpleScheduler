@@ -33,6 +33,7 @@ export interface Api {
     lastName: string;
     fileNumber: string;
     frequency: Frequency;
+    attendingPhysician?: string;
     preferences?: string;
   }): Promise<Patient>;
   updatePatient(
@@ -42,6 +43,7 @@ export interface Api {
       lastName: string;
       fileNumber: string;
       frequency: Frequency;
+      attendingPhysician: string;
       preferences: string;
     }>,
   ): Promise<Patient>;
@@ -66,7 +68,7 @@ export interface Api {
   putHoliday(body: { date: string; label: string }): Promise<Holiday>;
   deleteHoliday(body: { date: string }): Promise<{ ok: true }>;
   getSettings(): Promise<Settings>;
-  putSettings(body: { infoBlock: string }): Promise<Settings>;
+  putSettings(body: Partial<Settings>): Promise<Settings>;
   getAudit(
     limit?: number,
     cursor?: string | null,

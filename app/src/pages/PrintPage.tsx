@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApi } from '../api/client';
 import { ErrorBox, Loading } from '../components/Feedback';
+import { PatientSubline } from '../components/PatientSubline';
 import {
   addDays,
   formatDayMonth,
+  formatDdMm,
   formatLongDate,
   mondayOf,
   nextMonday,
@@ -85,14 +87,14 @@ export function PrintPage() {
     return map;
   }, [holidays]);
 
-  // Roster: only patients with at least one assignment in the printed range
-  // (purged ones excluded — they have no name or file number to list).
-  const roster = useMemo(() => {
-    const scheduledIds = new Set(slots.map((s) => s.patientId));
-    return sortPatientsByName(
-      patients.filter((p) => p.status !== 'supprime' && scheduledIds.has(p.id)),
-    );
-  }, [patients, slots]);
+  // Roster: every actif patient, scheduled in the printed range or not
+  // (CONTRACT.md, Impression) — the printout doubles as the caseload list.
+  const roster = useMemo(
+    () => sortPatientsByName(patients.filter((p) => p.status === 'actif')),
+    [patients],
+  );
+
+  const txDate = (iso: string | null) => (iso ? formatDdMm(iso) : '—');
 
   return (
     <div>
@@ -193,24 +195,31 @@ export function PrintPage() {
           })}
 
           <section className="print-roster">
-            <h2>Patients à l’horaire</h2>
+            <h2>Patients actifs</h2>
             {roster.length === 0 ? (
-              <p>Aucun patient à l’horaire pour cette période.</p>
+              <p>Aucun patient actif au registre.</p>
             ) : (
-              <table className="print-table">
+              <table className="print-table print-roster-table">
                 <thead>
                   <tr>
                     <th>Nom</th>
                     <th>N° dossier</th>
                     <th>Fréquence</th>
+                    <th>Tx dern.</th>
+                    <th>Tx proch.</th>
                   </tr>
                 </thead>
                 <tbody>
                   {roster.map((p) => (
                     <tr key={p.id}>
-                      <td>{patientFullName(p)}</td>
+                      <td className="print-roster-name">
+                        <span className="print-name">{patientFullName(p)}</span>
+                        <PatientSubline patient={p} />
+                      </td>
                       <td>{p.fileNumber}</td>
                       <td>{formatFrequency(p.frequency)}</td>
+                      <td className="print-tx">{txDate(p.lastTreatment)}</td>
+                      <td className="print-tx">{txDate(p.nextTreatment)}</td>
                     </tr>
                   ))}
                 </tbody>

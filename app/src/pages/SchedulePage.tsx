@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { ArchiveDialog } from '../components/ArchiveDialog';
 import { ErrorBox, Loading } from '../components/Feedback';
+import { PatientFormDialog } from '../components/PatientFormDialog';
+import { PatientSubline } from '../components/PatientSubline';
 import {
   addDays,
   formatDdMm,
@@ -24,14 +25,7 @@ import {
   sortPatients,
   type PatientSort,
 } from '../lib/patients';
-import type {
-  ArchiveReasonCode,
-  Holiday,
-  Patient,
-  SlotAssignment,
-  SlotId,
-  WeekInfo,
-} from '../types';
+import type { Holiday, Patient, SlotAssignment, SlotId, WeekInfo } from '../types';
 
 const SLOT_IDS: SlotId[] = ['R1', 'R2', 'DEP']; // row order: R1, R2, DEP
 
@@ -54,6 +48,10 @@ function splitKey(key: string): { date: string; slot: SlotId } {
 // Number of week grids displayed (per-user preference)
 const WEEKS_SHOWN_PREF = 'weeksShown';
 const WEEKS_SHOWN_OPTIONS = [1, 2, 3, 4] as const;
+
+// Select value prefix for a week's legacy free-text doctor that matches no
+// configured option (shown disabled; never saved back).
+const LEGACY_DOCTOR = 'legacy:';
 
 function parseWeeksShown(v: string | null): number {
   const n = Number(v);
@@ -111,10 +109,8 @@ export function SchedulePage() {
     savePref(sub, WEEKS_SHOWN_PREF, String(n));
   }
 
-  // Archive from the palette: confirmation target + in-flight flag
-  const [archiveFor, setArchiveFor] = useState<Patient | null>(null);
-  const [archiving, setArchiving] = useState(false);
-  const [archiveError, setArchiveError] = useState<string | null>(null);
+  // Edit a patient from the palette (shared create/edit dialog)
+  const [editFor, setEditFor] = useState<Patient | null>(null);
 
   // Touch selection (empty slot OR patient card), "Retirer" menu on an assigned slot
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
@@ -130,10 +126,20 @@ export function SchedulePage() {
   const pointerPos = useRef({ x: 0, y: 0 });
   const autoScrollRaf = useRef<number | null>(null);
 
-  // Doctor of the week — editable per visible grid (keyed by that week's Monday)
+  // Doctor of the week — editable per visible grid (keyed by that week's Monday).
+  // `doctorOptions` (Settings.doctors) feeds the select; the text input is the
+  // fallback while no option is configured.
   const [editingDoctorWeek, setEditingDoctorWeek] = useState<string | null>(null);
   const [doctorDraft, setDoctorDraft] = useState('');
   const cancelDoctorEdit = useRef(false);
+  const [doctorOptions, setDoctorOptions] = useState<string[]>([]);
+
+  useEffect(() => {
+    api
+      .getSettings()
+      .then((s) => setDoctorOptions(s.doctors))
+      .catch(() => setDoctorOptions([])); // fallback: free-text input
+  }, [api]);
 
   // Visible weeks: `monday` is the FIRST displayed week; navigation shifts it.
   const weekMondays = useMemo(
@@ -561,22 +567,12 @@ export function SchedulePage() {
     return iso ? formatDdMm(iso) : '—';
   }
 
-  // --- Archive from the palette ---
+  // --- Edit from the palette ---
 
-  async function confirmArchive(body: { reasons: ArchiveReasonCode[]; otherText?: string }) {
-    if (!archiveFor) return;
-    setArchiving(true);
-    setArchiveError(null);
-    try {
-      const archived = await api.archivePatient(archiveFor.id, body);
-      setArchiveFor(null);
-      // The endpoint returns the updated patient: merge it directly, no refetch
-      setPatients((ps) => ps.map((p) => (p.id === archived.id ? archived : p)));
-    } catch (err) {
-      setArchiveError(errMessage(err));
-    } finally {
-      setArchiving(false);
-    }
+  function onPatientSaved(saved: Patient) {
+    setEditFor(null);
+    // The endpoint returns the updated patient: merge it directly, no refetch
+    setPatients((ps) => ps.map((p) => (p.id === saved.id ? saved : p)));
   }
 
   // --- Doctor of the week (one editor per visible grid) ---
@@ -587,13 +583,14 @@ export function SchedulePage() {
     setEditingDoctorWeek(weekIso);
   }
 
-  async function saveDoctor(weekIso: string) {
+  async function saveDoctor(weekIso: string, chosen?: string) {
     setEditingDoctorWeek(null);
     if (cancelDoctorEdit.current) {
       cancelDoctorEdit.current = false;
       return;
     }
-    const value = doctorDraft.trim();
+    // "Stamp": the option label is written as plain text into the week's doctor
+    const value = (chosen ?? doctorDraft).trim();
     if (value === doctorFor(weekIso)) return;
     setActionError(null);
     try {
@@ -607,40 +604,46 @@ export function SchedulePage() {
     }
   }
 
+  // ‹ / Aujourd’hui / › — rendered in the header AND between the last grid and
+  // the palette, so later weeks are reachable without scrolling back up.
+  const weekNav = (
+    <div className="week-nav">
+      <button
+        type="button"
+        className="btn btn-secondary btn-round"
+        aria-label="Semaine précédente"
+        onClick={() =>
+          setMonday((m) => mondayOf(new Date(m.getFullYear(), m.getMonth(), m.getDate() - 7)))
+        }
+      >
+        ‹
+      </button>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        onClick={() => setMonday(mondayOf(new Date()))}
+      >
+        Aujourd’hui
+      </button>
+      <button
+        type="button"
+        className="btn btn-secondary btn-round"
+        aria-label="Semaine suivante"
+        onClick={() =>
+          setMonday((m) => mondayOf(new Date(m.getFullYear(), m.getMonth(), m.getDate() + 7)))
+        }
+      >
+        ›
+      </button>
+    </div>
+  );
+
   return (
     <div>
       <div className="page-header">
         <h1>Horaire</h1>
         <div className="week-controls">
-          <div className="week-nav">
-            <button
-              type="button"
-              className="btn btn-secondary btn-round"
-              aria-label="Semaine précédente"
-              onClick={() =>
-                setMonday((m) => mondayOf(new Date(m.getFullYear(), m.getMonth(), m.getDate() - 7)))
-              }
-            >
-              ‹
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setMonday(mondayOf(new Date()))}
-            >
-              Aujourd’hui
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-round"
-              aria-label="Semaine suivante"
-              onClick={() =>
-                setMonday((m) => mondayOf(new Date(m.getFullYear(), m.getMonth(), m.getDate() + 7)))
-              }
-            >
-              ›
-            </button>
-          </div>
+          {weekNav}
           <div className="seg-control" role="group" aria-label="Nombre de semaines affichées">
             {WEEKS_SHOWN_OPTIONS.map((n) => (
               <button
@@ -673,7 +676,49 @@ export function SchedulePage() {
           <div key={weekIso} className="week-block">
           <div className="week-bar">
             <span className="week-label">{weekLabel(weekMonday)}</span>
-            {editingDoctorWeek === weekIso ? (
+            {doctorOptions.length > 0 && (!doctor || editingDoctorWeek === weekIso) ? (
+              <select
+                className="doctor-input doctor-select"
+                aria-label="Médecin de la semaine"
+                // Legacy free-text value that matches no option: shown, disabled, preselected
+                value={doctor && !doctorOptions.includes(doctor) ? `${LEGACY_DOCTOR}${doctor}` : doctor}
+                autoFocus={editingDoctorWeek === weekIso}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v.startsWith(LEGACY_DOCTOR)) return;
+                  void saveDoctor(weekIso, v);
+                }}
+                onBlur={() => {
+                  if (editingDoctorWeek === weekIso) {
+                    cancelDoctorEdit.current = true;
+                    void saveDoctor(weekIso);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') e.currentTarget.blur();
+                }}
+              >
+                {doctor ? (
+                  <>
+                    {!doctorOptions.includes(doctor) && (
+                      <option value={`${LEGACY_DOCTOR}${doctor}`} disabled>
+                        {doctor}
+                      </option>
+                    )}
+                    <option value="">— Effacer —</option>
+                  </>
+                ) : (
+                  <option value="" disabled>
+                    Médecin de la semaine…
+                  </option>
+                )}
+                {doctorOptions.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            ) : editingDoctorWeek === weekIso ? (
               <input
                 type="text"
                 className="doctor-input"
@@ -851,6 +896,8 @@ export function SchedulePage() {
             );
           })}
 
+          <div className="week-nav-bottom">{weekNav}</div>
+
           <section className="palette" aria-label="Patients actifs">
             <div className="palette-head">
               <div className="seg-control" role="group" aria-label="Tri des patients">
@@ -886,14 +933,14 @@ export function SchedulePage() {
                     <div key={p.id} className="palette-row">
                       <button
                         type="button"
-                        className="palette-archive-btn"
-                        aria-label={`Archiver ${patientFullName(p)}`}
-                        title="Archiver"
+                        className="palette-edit-btn"
+                        aria-label={`Modifier ${patientFullName(p)}`}
+                        title="Modifier"
                         // Never feed the row's drag/tap-assign machinery
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={(e) => {
                           e.stopPropagation();
-                          setArchiveFor(p);
+                          setEditFor(p);
                         }}
                       >
                         <svg
@@ -907,9 +954,8 @@ export function SchedulePage() {
                           strokeLinecap="round"
                           strokeLinejoin="round"
                         >
-                          <rect x="1.5" y="2.5" width="13" height="3.5" rx="0.8" />
-                          <path d="M3 6v6.5A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V6" />
-                          <path d="M6.2 9h3.6" />
+                          <path d="M11.3 2.2a1.6 1.6 0 0 1 2.3 0l.2.2a1.6 1.6 0 0 1 0 2.3L6 12.5l-3.3.8.8-3.3z" />
+                          <path d="M10.2 3.5l2.3 2.3" />
                         </svg>
                       </button>
                       <button
@@ -929,9 +975,7 @@ export function SchedulePage() {
                         onContextMenu={(e) => e.preventDefault()}
                       >
                         <span className="palette-name">{patientDisplayName(p, paletteSort)}</span>
-                        {p.preferences && (
-                          <span className="palette-prefs">{p.preferences}</span>
-                        )}
+                        <PatientSubline patient={p} withFileNumber />
                         {count > 0 && (
                           <span
                             className="palette-count"
@@ -976,16 +1020,11 @@ export function SchedulePage() {
         </div>
       )}
 
-      {archiveFor && (
-        <ArchiveDialog
-          patientName={patientFullName(archiveFor)}
-          busy={archiving}
-          error={archiveError}
-          onConfirm={(body) => void confirmArchive(body)}
-          onCancel={() => {
-            setArchiveFor(null);
-            setArchiveError(null);
-          }}
+      {editFor && (
+        <PatientFormDialog
+          patient={editFor}
+          onSaved={onPatientSaved}
+          onClose={() => setEditFor(null)}
         />
       )}
     </div>

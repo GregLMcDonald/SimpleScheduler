@@ -586,6 +586,13 @@ h3 {
   align-items: center;
 }
 
+/* Week navigation repeated between the last grid and the palette */
+.week-nav-bottom {
+  display: flex;
+  justify-content: center;
+  margin: 0.75rem 0 0.25rem;
+}
+
 /* Round arrow buttons — 44px keeps the touch-target floor */
 .btn-round {
   width: 44px;
@@ -662,6 +669,20 @@ h3 {
 .doctor-input:focus {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+.doctor-select {
+  background: var(--card);
+  color: var(--accent-dark);
+  font-weight: 600;
+  min-height: 36px;
+}
+
+/* Empty week: the placeholder select reads as a soft prompt, not a filled value */
+.doctor-select:has(option[value='']:disabled:checked) {
+  color: var(--ink-faint);
+  font-weight: 450;
+  border-color: var(--line);
 }
 
 /* ===== Schedule grid ===== */
@@ -1029,8 +1050,8 @@ button.slot-empty:hover:not(:disabled) {
   grid-row: 2;
 }
 
-/* Archive button: visually small and muted, 44px-tall hit area */
-.palette-archive-btn {
+/* Edit (pencil) button: visually small and muted, 44px-tall hit area */
+.palette-edit-btn {
   background: none;
   border: none;
   border-radius: 6px;
@@ -1044,9 +1065,9 @@ button.slot-empty:hover:not(:disabled) {
   justify-content: center;
 }
 
-.palette-archive-btn:hover {
-  color: var(--danger);
-  background: var(--danger-soft);
+.palette-edit-btn:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .palette-card {
@@ -1110,13 +1131,19 @@ button.slot-empty:hover:not(:disabled) {
   overflow-wrap: anywhere;
 }
 
-/* Patient preferences, under the name: smaller and lighter */
-.palette-prefs {
+/* Detail lines under a patient's name (palette card, Patients table, print
+   roster): file number · attending physician, then preferences — smaller, lighter */
+.patient-sub {
+  display: block;
   font-size: 0.76rem;
   font-weight: 450;
+  line-height: 1.25;
   color: var(--ink-faint);
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.patient-sub-prefs {
   white-space: pre-wrap;
 }
 
@@ -1236,6 +1263,24 @@ button.slot-empty:hover:not(:disabled) {
 .patients-table .name-cell {
   font-weight: 550;
   overflow-wrap: anywhere;
+}
+
+.patients-table .name-main {
+  display: block;
+}
+
+.patients-table .name-cell .patient-sub {
+  font-weight: 400;
+  margin-top: 0.1rem;
+}
+
+/* Whole row opens the edit dialog */
+.row-clickable {
+  cursor: pointer;
+}
+
+.row-clickable:hover td {
+  background: var(--accent-soft);
 }
 
 .actions-col {
@@ -1840,6 +1885,17 @@ button.slot-empty:hover:not(:disabled) {
   font-style: italic;
 }
 
+/* Roster: detail lines under the name print in plain dark grey, dates never wrap */
+.print-roster-table .patient-sub {
+  font-size: 0.78rem;
+  color: #4a5561;
+}
+
+.print-tx {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .info-block-text {
   white-space: pre-wrap;
   margin: 0;
@@ -1920,7 +1976,8 @@ button.slot-empty:hover:not(:disabled) {
   }
 
   .print-file,
-  .print-purged {
+  .print-purged,
+  .print-roster-table .patient-sub {
     color: #000;
   }
 }

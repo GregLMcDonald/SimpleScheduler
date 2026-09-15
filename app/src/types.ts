@@ -12,6 +12,7 @@ export interface Patient {
   firstName: string | null; // null iff status === 'supprime' (purged)
   lastName: string | null;
   fileNumber: string | null;
+  attendingPhysician: string | null; // "Médecin traitant"; "" = unset, null iff purged
   preferences: string | null; // free-text scheduling preferences; "" = unset, null iff purged
   archiveReason: string | null; // French motif rendering; non-null only while archived
   frequency: Frequency;
@@ -47,6 +48,7 @@ export interface WeekInfo {
 
 export interface Settings {
   infoBlock: string;
+  doctors: string[]; // "Médecin de la semaine" select options, in display order
 }
 
 export interface AuditEntry {

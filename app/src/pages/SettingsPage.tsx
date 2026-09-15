@@ -56,6 +56,11 @@ export function SettingsPage() {
   const [holidayLabel, setHolidayLabel] = useState('');
   const [holidayBusy, setHolidayBusy] = useState(false);
   const [holidayError, setHolidayError] = useState<string | null>(null);
+  // "Médecin de la semaine" options (Settings.doctors)
+  const [doctors, setDoctors] = useState<string[]>([]);
+  const [doctorName, setDoctorName] = useState('');
+  const [doctorBusy, setDoctorBusy] = useState(false);
+  const [doctorError, setDoctorError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -67,6 +72,7 @@ export function SettingsPage() {
         api.listHolidays(),
       ]);
       setInfoBlock(settings.infoBlock);
+      setDoctors(settings.doctors);
       setUsers(userList);
       setHolidays(holidayList);
     } catch (err) {
@@ -94,6 +100,32 @@ export function SettingsPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  async function saveDoctors(next: string[]) {
+    setDoctorBusy(true);
+    setDoctorError(null);
+    try {
+      const res = await api.putSettings({ doctors: next });
+      setDoctors(res.doctors);
+      return true;
+    } catch (err) {
+      setDoctorError(errMessage(err));
+      return false;
+    } finally {
+      setDoctorBusy(false);
+    }
+  }
+
+  async function addDoctor(e: FormEvent) {
+    e.preventDefault();
+    const name = doctorName.trim();
+    if (!name) return;
+    if (doctors.includes(name)) {
+      setDoctorError('Ce médecin est déjà dans la liste.');
+      return;
+    }
+    if (await saveDoctors([...doctors, name])) setDoctorName('');
   }
 
   async function invite(e: FormEvent) {
@@ -252,6 +284,57 @@ export function SettingsPage() {
             </button>
             {saved && <span className="save-confirm">Enregistré.</span>}
           </div>
+        </form>
+      </section>
+
+      <section className="settings-section">
+        <h2>Médecins de la semaine</h2>
+        <p className="section-hint">
+          Ces noms sont proposés dans le sélecteur « Médecin de la semaine » de l’Horaire.
+          Retirer un nom ne modifie pas les semaines déjà attribuées.
+        </p>
+        {doctorError && <ErrorBox message={doctorError} />}
+        {doctors.length === 0 ? (
+          <p className="empty-state">Aucun médecin inscrit.</p>
+        ) : (
+          <ul className="holiday-list">
+            {doctors.map((d) => (
+              <li key={d} className="holiday-row">
+                <span className="holiday-name">{d}</span>
+                <button
+                  type="button"
+                  className="btn-link btn-link-danger"
+                  disabled={doctorBusy}
+                  onClick={() => void saveDoctors(doctors.filter((x) => x !== d))}
+                >
+                  Retirer
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form className="holiday-form" onSubmit={(e) => void addDoctor(e)}>
+          <label className="field field-inline">
+            <span>Nom</span>
+            <input
+              type="text"
+              value={doctorName}
+              onChange={(e) => {
+                setDoctorName(e.target.value);
+                setDoctorError(null);
+              }}
+              placeholder="ex. Dre Tremblay"
+              maxLength={120}
+              required
+            />
+          </label>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={doctorBusy || !doctorName.trim()}
+          >
+            {doctorBusy ? 'Enregistrement…' : 'Ajouter'}
+          </button>
         </form>
       </section>
 

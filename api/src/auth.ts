@@ -1,5 +1,6 @@
 import { CognitoJwtVerifier } from 'aws-jwt-verify';
 import { createMiddleware } from 'hono/factory';
+import { LOCAL_DEV, LOCAL_TOKEN_PREFIX, LOCAL_USERS } from './local';
 import type { AppEnv } from './types';
 
 let verifier: ReturnType<typeof CognitoJwtVerifier.create<{
@@ -38,6 +39,17 @@ export const authMiddleware = createMiddleware<AppEnv>(async (c, next) => {
   const match = /^Bearer\s+(.+)$/i.exec(header);
   if (!match || !match[1]) {
     return c.json({ error: 'Jeton d’authentification manquant' }, 401);
+  }
+  if (LOCAL_DEV) {
+    // `Bearer dev:<email>` for one of the stand-in accounts; nothing else passes.
+    const token = match[1];
+    const email = token.startsWith(LOCAL_TOKEN_PREFIX) ? token.slice(LOCAL_TOKEN_PREFIX.length) : '';
+    if (!LOCAL_USERS.some((u) => u.email === email)) {
+      return c.json({ error: 'Jeton d’authentification invalide' }, 401);
+    }
+    c.set('actor', email);
+    await next();
+    return;
   }
   try {
     const payload = await getVerifier().verify(match[1]);

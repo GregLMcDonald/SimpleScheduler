@@ -9,3 +9,5 @@ dist/
 *.tfplan
 .DS_Store
 tf.plan
+.dynamodb-local/
+.dev/

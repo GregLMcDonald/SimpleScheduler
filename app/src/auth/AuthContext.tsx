@@ -29,6 +29,37 @@ export interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+// Local dev mode (VITE_LOCAL_DEV=1, dev server only — `import.meta.env.DEV` guards
+// against it ever leaking into a production build): fixed identity, no Cognito.
+export const LOCAL_DEV = import.meta.env.DEV && import.meta.env.VITE_LOCAL_DEV === '1';
+
+/** Stand-in accounts — must match LOCAL_USERS in api/src/local.ts. */
+export const LOCAL_USERS: readonly { email: string; sub: string }[] = [
+  { email: 'dev@local', sub: 'local-dev-user' },
+  { email: 'collegue@local', sub: 'local-dev-user-2' },
+];
+const LOCAL_USER_KEY = 'horaire.devUser';
+
+function localUser(): { email: string; sub: string } {
+  let wanted: string | null = null;
+  try {
+    wanted = localStorage.getItem(LOCAL_USER_KEY);
+  } catch {
+    // unavailable — default account
+  }
+  return LOCAL_USERS.find((u) => u.email === wanted) ?? LOCAL_USERS[0];
+}
+
+/** Switches the local dev account (dev only) and reloads so every hook restarts clean. */
+export function switchLocalUser(email: string) {
+  try {
+    localStorage.setItem(LOCAL_USER_KEY, email);
+  } catch {
+    // ignore
+  }
+  window.location.reload();
+}
+
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used within <AuthProvider>');
@@ -46,12 +77,13 @@ function subFromSession(session: CognitoUserSession): string | null {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [email, setEmail] = useState<string | null>(null);
-  const [sub, setSub] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [email, setEmail] = useState<string | null>(LOCAL_DEV ? localUser().email : null);
+  const [sub, setSub] = useState<string | null>(LOCAL_DEV ? localUser().sub : null);
+  const [loading, setLoading] = useState(!LOCAL_DEV);
   const [loginMessage, setLoginMessage] = useState<string | null>(null);
 
   const signOut = useCallback((message?: string) => {
+    if (LOCAL_DEV) return; // no session to end; the dev identity is fixed
     try {
       getUserPool().getCurrentUser()?.signOut();
     } catch {
@@ -64,6 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Existing session on load.
   useEffect(() => {
+    if (LOCAL_DEV) return;
     let cancelled = false;
     getCurrentSession()
       .then((res) => {
@@ -82,6 +115,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const getIdToken = useCallback(async (): Promise<string> => {
+    if (LOCAL_DEV) return `dev:${localUser().email}`;
     const res = await getCurrentSession();
     if (!res) {
       signOut('Votre session est expirée. Veuillez vous reconnecter.');

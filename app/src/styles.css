@@ -376,6 +376,32 @@ h3 {
   flex-wrap: nowrap; /* single row — mobile switches to the hamburger menu */
 }
 
+/* Local dev mode marker in the top bar — unmistakable, never in a production build */
+.dev-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--warning);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0.15rem 0.3rem 0.15rem 0.5rem;
+  border-radius: 999px;
+  margin-left: 0.5rem;
+}
+
+.dev-banner select {
+  font: inherit;
+  font-weight: 600;
+  letter-spacing: 0;
+  border: none;
+  border-radius: 999px;
+  padding: 0.05rem 0.3rem;
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--ink);
+}
+
 .brand {
   font-weight: 700;
   color: var(--accent-dark);

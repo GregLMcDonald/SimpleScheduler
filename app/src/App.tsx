@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { useAuth } from './auth/AuthContext';
+import { LOCAL_DEV, LOCAL_USERS, switchLocalUser, useAuth } from './auth/AuthContext';
 import { Loading } from './components/Feedback';
 import { LoginPage } from './pages/LoginPage';
 import { SchedulePage } from './pages/SchedulePage';
@@ -52,6 +52,22 @@ function AppShell() {
       <header className="topnav no-print" ref={navRef}>
         <div className="topnav-inner">
           <span className="brand">Horaire ECT</span>
+          {LOCAL_DEV && (
+            <label className="dev-banner" title="Données locales — aucun lien avec la production">
+              DEV LOCAL
+              <select
+                value={email ?? ''}
+                onChange={(e) => switchLocalUser(e.target.value)}
+                aria-label="Compte de développement"
+              >
+                {LOCAL_USERS.map((u) => (
+                  <option key={u.email} value={u.email}>
+                    {u.email}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
 
           {/* Desktop navigation */}
           <nav className="nav-links" aria-label="Navigation principale">

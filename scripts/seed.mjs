@@ -5,7 +5,9 @@
 //   SEED_EMAIL=you@example.com SEED_PASSWORD='...' node seed.mjs
 //
 // Optional env: API_BASE (default https://horaire.goojaji.com/api),
-//               COGNITO_POOL_ID, COGNITO_CLIENT_ID (default: the deployed pool).
+//               COGNITO_POOL_ID, COGNITO_CLIENT_ID (default: the deployed pool),
+//               SEED_TOKEN — a ready-made bearer token, skipping Cognito (local dev:
+//               `make dev-seed` passes `dev:dev@local` against http://localhost:8787/api).
 // Idempotent: patients whose file number already exists are skipped.
 
 import {
@@ -20,7 +22,8 @@ const CLIENT_ID = process.env.COGNITO_CLIENT_ID ?? '6j0eajmmf1thd7kn8fk45b8n13';
 
 const EMAIL = process.env.SEED_EMAIL;
 const PASSWORD = process.env.SEED_PASSWORD;
-if (!EMAIL || !PASSWORD) {
+const TOKEN = process.env.SEED_TOKEN;
+if (!TOKEN && (!EMAIL || !PASSWORD)) {
   console.error('Set SEED_EMAIL and SEED_PASSWORD in the environment.');
   process.exit(1);
 }
@@ -60,8 +63,11 @@ function login() {
 }
 
 async function main() {
-  console.log(`Signing in to Cognito (${EMAIL})…`);
-  const token = await login();
+  let token = TOKEN;
+  if (!token) {
+    console.log(`Signing in to Cognito (${EMAIL})…`);
+    token = await login();
+  }
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 
   const listRes = await fetch(`${API_BASE}/patients`, { headers });

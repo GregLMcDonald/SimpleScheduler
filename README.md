@@ -47,9 +47,21 @@ First deploy order: `make plan` → review → `make apply` → `make deploy-app
 
 ## Local dev
 
+Fully offline from AWS: DynamoDB Local in Docker, and `LOCAL_DEV=1` on the API swaps KMS for a
+base64 shim and Cognito for a fixed dev identity (`api/src/local.ts`). The dev server refuses
+to start without the flag, the Lambda build never sets it, and the SPA flag lives in
+`app/.env.development`, which `vite build` never loads.
+
 ```sh
-cd api && npm run dev     # API on :8787 (uses real AWS resources via the profile)
-cd app && npm run dev     # Vite on :5173, proxies /api → :8787
+make start      # DynamoDB Local (:8000) + API (:8787) + Vite (:5173), in the background
+make dev-seed   # optional: Star Wars roster into the local table
+make logs       # tail .dev/api.log and .dev/app.log
+make stop       # stop all three (data kept in .dynamodb-local/; rm -rf it to reset)
 ```
 
-`app/.env.example` documents the Cognito env vars needed for local login.
+The pieces are also available separately (`make dev-db`, `dev-api`, `dev-app`, `dev-down`) when
+you want a server in the foreground.
+
+Open http://localhost:5173 — you are signed in as `dev@local` (a "DEV LOCAL" badge shows in
+the top bar). Inviting/deleting users is unavailable locally (no Cognito). Nothing here can
+reach the production table, key, or user pool.

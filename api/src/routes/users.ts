@@ -18,7 +18,10 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import { ddb, TABLE } from '../db';
 import { writeAudit } from '../audit';
+import { LOCAL_DEV, LOCAL_USERS } from '../local';
 import type { AppEnv, AppUser } from '../types';
+
+const LOCAL_ONLY_ERROR = 'Indisponible en mode développement local (pas de Cognito)';
 
 const cognito = new CognitoIdentityProviderClient({
   region: process.env.USER_POOL_REGION ?? 'ca-central-1',
@@ -74,6 +77,17 @@ function toAppUser(u: UserType, initials = ''): AppUser {
 }
 
 async function listCognitoUsers(): Promise<UserType[]> {
+  if (LOCAL_DEV) {
+    return LOCAL_USERS.map((u) => ({
+      Username: u.email,
+      UserStatus: 'CONFIRMED',
+      UserCreateDate: new Date(u.createdAt),
+      Attributes: [
+        { Name: 'email', Value: u.email },
+        { Name: 'sub', Value: u.sub },
+      ],
+    }));
+  }
   const result: UserType[] = [];
   let paginationToken: string | undefined;
   do {
@@ -145,6 +159,7 @@ users.get('/', async (c) => {
 
 // POST /api/users/invite — {email}
 users.post('/invite', async (c) => {
+  if (LOCAL_DEV) return c.json({ error: LOCAL_ONLY_ERROR }, 400);
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body.email !== 'string' || !EMAIL_RE.test(body.email.trim())) {
     return c.json({ error: 'Adresse courriel invalide' }, 400);
@@ -191,6 +206,7 @@ users.post('/invite', async (c) => {
 // (freeing the email for a future re-invitation). Tombstone is written FIRST so a crash
 // leaves an active user with a stray tombstone rather than a deleted user with no label.
 users.post('/delete', async (c) => {
+  if (LOCAL_DEV) return c.json({ error: LOCAL_ONLY_ERROR }, 400);
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body.email !== 'string' || !EMAIL_RE.test(body.email.trim())) {
     return c.json({ error: 'Adresse courriel invalide' }, 400);

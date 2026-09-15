@@ -1,9 +1,15 @@
 import { KMSClient, EncryptCommand, DecryptCommand } from '@aws-sdk/client-kms';
+import { LOCAL_DEV } from './local';
 
 const kms = new KMSClient({});
 
+// LOCAL_DEV stand-in for KMS: reversible base64 with a marker prefix. Dev data
+// is not confidential, and a prod ciphertext would never decode as this.
+const LOCAL_PREFIX = 'localdev:';
+
 /** KMS-encrypt a small string; returns base64 ciphertext. */
 export async function encryptString(plaintext: string): Promise<string> {
+  if (LOCAL_DEV) return LOCAL_PREFIX + Buffer.from(plaintext, 'utf8').toString('base64');
   const out = await kms.send(
     new EncryptCommand({
       KeyId: process.env.KMS_KEY_ID!,
@@ -23,6 +29,12 @@ const DECRYPT_CACHE_MAX = 500;
 
 /** Decrypt a base64 KMS ciphertext back to a string (memoized per container). */
 export async function decryptString(ciphertextB64: string): Promise<string> {
+  if (LOCAL_DEV) {
+    if (!ciphertextB64.startsWith(LOCAL_PREFIX)) {
+      throw new Error('LOCAL_DEV: ciphertext is not a local-dev blob');
+    }
+    return Buffer.from(ciphertextB64.slice(LOCAL_PREFIX.length), 'base64').toString('utf8');
+  }
   const cached = decryptCache.get(ciphertextB64);
   if (cached !== undefined) return cached;
   const out = await kms.send(

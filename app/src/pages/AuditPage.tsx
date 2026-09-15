@@ -1,26 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useApi } from '../api/client';
+import { useApi, type AuditFilters } from '../api/client';
 import { ErrorBox, Loading } from '../components/Feedback';
-import {
-  addDays,
-  formatDateTime,
-  formatLongDate,
-  formatTime,
-  parseIsoDate,
-  toIsoDate,
-} from '../lib/dates';
+import { addDays, formatDateTime, formatShortDate, toIsoDate } from '../lib/dates';
 import { patientFullName } from '../lib/patients';
 import { actorLabel, initialsByEmail } from '../lib/users';
-import type { AppUser, AuditEntry, Patient, SlotAssignment } from '../types';
+import type { AppUser, AuditEntry, Patient } from '../types';
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Une erreur inattendue est survenue.';
 }
 
-type EntityTypeFilter = AuditEntry['entityType'] | '';
+type EntityType = AuditEntry['entityType'];
+type EntityTypeFilter = EntityType | '';
 
-const TYPE_OPTIONS: readonly [AuditEntry['entityType'], string][] = [
+const TYPE_OPTIONS: readonly [EntityType, string][] = [
   ['patient', 'Patients'],
   ['slot', 'Horaire'],
   ['holiday', 'Congés'],
@@ -29,20 +23,29 @@ const TYPE_OPTIONS: readonly [AuditEntry['entityType'], string][] = [
   ['user', 'Utilisateurs'],
 ];
 
+// Only these event types carry a patient — the Patient filter is disabled otherwise.
+const PATIENT_TYPES: readonly EntityTypeFilter[] = ['', 'patient', 'slot'];
+
 const PAGE_SIZE = 50;
 
-// Patient view: fiche changes and slot assignments, merged chronologically.
-type PatientItem =
-  | { kind: 'audit'; sortKey: string; entry: AuditEntry }
-  | { kind: 'slot'; sortKey: string; assignment: SlotAssignment };
+// Period presets: last N days (today included) or everything.
+type Preset = '7' | '30' | 'all';
+const PRESETS: readonly [Preset, string][] = [
+  ['7', '7 derniers jours'],
+  ['30', '30 derniers jours'],
+  ['all', 'Tout'],
+];
 
-const AUDIT_ACTION_LABELS: Record<string, string> = {
-  'patient.create': 'Créé',
-  'patient.update': 'Modifié',
-  'patient.archive': 'Archivé',
-  'patient.reactivate': 'Réactivé',
-  'patient.purge': 'Supprimé',
-};
+interface Period {
+  from: string; // '' = unbounded
+  to: string;
+}
+
+function presetPeriod(preset: Preset): Period {
+  const today = new Date();
+  if (preset === 'all') return { from: '', to: '' };
+  return { from: toIsoDate(addDays(today, -(Number(preset) - 1))), to: toIsoDate(today) };
+}
 
 const collator = new Intl.Collator('fr-CA', { sensitivity: 'base' });
 
@@ -52,14 +55,14 @@ export function AuditPage() {
 
   // Filters — the patient filter is deep-linkable (?patient=<uuid>, not PII).
   const patientFilter = searchParams.get('patient') ?? '';
-  const [actorFilter, setActorFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState<EntityTypeFilter>('');
-  const [viewMode, setViewMode] = useState<'day' | 'all'>('day');
+  const [actorFilter, setActorFilter] = useState('');
+  const [preset, setPreset] = useState<Preset | null>('7');
+  const [period, setPeriod] = useState<Period>(() => presetPeriod('7'));
 
-  const [date, setDate] = useState(() => toIsoDate(new Date()));
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [patientItems, setPatientItems] = useState<PatientItem[] | null>(null);
+  const [patientEntries, setPatientEntries] = useState<AuditEntry[] | null>(null);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [users, setUsers] = useState<AppUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -68,6 +71,24 @@ export function AuditPage() {
 
   function setPatientFilter(id: string) {
     setSearchParams(id ? { patient: id } : {}, { replace: true });
+  }
+
+  const patientAllowed = PATIENT_TYPES.includes(typeFilter);
+
+  function changeType(t: EntityTypeFilter) {
+    setTypeFilter(t);
+    // A type without patients makes the patient filter meaningless — clear it.
+    if (!PATIENT_TYPES.includes(t) && patientFilter) setPatientFilter('');
+  }
+
+  function choosePreset(p: Preset) {
+    setPreset(p);
+    setPeriod(presetPeriod(p));
+  }
+
+  function changePeriod(next: Period) {
+    setPreset(null);
+    setPeriod(next);
   }
 
   // Patients (badge + filter options) and users (initials + filter options) —
@@ -83,33 +104,20 @@ export function AuditPage() {
       .catch(() => setUsers([]));
   }, [api]);
 
-  const filters = useMemo(
+  // Only a complete range is sent; a half-typed one shows everything meanwhile.
+  const rangeComplete = period.from !== '' && period.to !== '' && period.from <= period.to;
+
+  const filters = useMemo<AuditFilters>(
     () => ({
       ...(typeFilter ? { entityType: typeFilter } : {}),
       ...(actorFilter ? { actor: actorFilter } : {}),
+      ...(rangeComplete ? { from: period.from, to: period.to } : {}),
     }),
-    [typeFilter, actorFilter],
+    [typeFilter, actorFilter, rangeComplete, period.from, period.to],
   );
 
-  const loadDay = useCallback(
-    async (d: string) => {
-      setError(null);
-      setLoading(true);
-      try {
-        const res = await api.getAuditByDate(d, filters);
-        setEntries(res.entries);
-      } catch (err) {
-        setError(errMessage(err));
-        setEntries([]);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [api, filters],
-  );
-
-  // Dateless paged list (newest first). A filtered page may come back short or
-  // even empty with a cursor — keep paging until entries arrive or cursor is null.
+  // Global list: cursor-paged, newest first. A filtered page may come back short
+  // or even empty with a cursor — the user keeps paging with "Charger plus".
   const loadFirstPage = useCallback(async () => {
     setError(null);
     setLoading(true);
@@ -140,26 +148,14 @@ export function AuditPage() {
     }
   }
 
-  // All-time view for one patient: fiche history + assignments, merged.
+  // One patient: their whole audit partition (fiche + slot events), filtered client-side.
   const loadPatient = useCallback(
     async (id: string) => {
       setError(null);
       setLoading(true);
-      setPatientItems(null);
+      setPatientEntries(null);
       try {
-        const [audit, assignments] = await Promise.all([
-          api.patientAudit(id),
-          api.patientHistory(id),
-        ]);
-        const items: PatientItem[] = [
-          ...audit.map((entry) => ({ kind: 'audit' as const, sortKey: entry.timestamp, entry })),
-          ...assignments.map((assignment) => ({
-            kind: 'slot' as const,
-            sortKey: `${assignment.date}T12:00:00`,
-            assignment,
-          })),
-        ].sort((a, b) => b.sortKey.localeCompare(a.sortKey));
-        setPatientItems(items);
+        setPatientEntries(await api.patientAudit(id));
       } catch (err) {
         setError(errMessage(err));
       } finally {
@@ -170,20 +166,9 @@ export function AuditPage() {
   );
 
   useEffect(() => {
-    if (patientFilter) {
-      void loadPatient(patientFilter);
-    } else if (viewMode === 'day') {
-      void loadDay(date);
-    } else {
-      void loadFirstPage();
-    }
-  }, [patientFilter, viewMode, date, loadDay, loadFirstPage, loadPatient]);
-
-  const today = toIsoDate(new Date());
-
-  function shiftDay(delta: number) {
-    setDate((d) => toIsoDate(addDays(parseIsoDate(d), delta)));
-  }
+    if (patientFilter) void loadPatient(patientFilter);
+    else void loadFirstPage();
+  }, [patientFilter, loadFirstPage, loadPatient]);
 
   const patientById = useMemo(() => {
     const map = new Map<string, Patient>();
@@ -193,19 +178,13 @@ export function AuditPage() {
 
   const initialsMap = useMemo(() => initialsByEmail(users), [users]);
 
-  // Filter options: patients in "Prénom Nom" fr-CA alphabetical order,
-  // purged ones labeled with their deletion date.
   const patientOptions = useMemo(
-    () =>
-      [...patients].sort((a, b) =>
-        collator.compare(patientFullName(a), patientFullName(b)),
-      ),
+    () => [...patients].sort((a, b) => collator.compare(patientFullName(a), patientFullName(b))),
     [patients],
   );
 
   const userOptions = useMemo(
-    () =>
-      [...users].sort((a, b) => collator.compare(a.email, b.email)),
+    () => [...users].sort((a, b) => collator.compare(a.email, b.email)),
     [users],
   );
 
@@ -216,55 +195,25 @@ export function AuditPage() {
     return patientFullName(p); // "Patient supprimé (le <date>)" when purged
   }
 
-  // Patient-view items filtered by the secondary filters (client-side: the two
-  // per-patient endpoints have no server filters, and the volume is small).
-  const visiblePatientItems = useMemo(() => {
-    if (!patientItems) return null;
-    return patientItems.filter((item) => {
-      if (item.kind === 'slot') {
-        return (typeFilter === '' || typeFilter === 'slot') && actorFilter === '';
+  const visible = useMemo<AuditEntry[]>(() => {
+    if (!patientFilter) return entries;
+    if (!patientEntries) return [];
+    return patientEntries.filter((e) => {
+      if (typeFilter && e.entityType !== typeFilter) return false;
+      if (actorFilter && e.actor !== actorFilter) return false;
+      if (rangeComplete) {
+        const day = toIsoDate(new Date(e.timestamp)); // local calendar day
+        if (day < period.from || day > period.to) return false;
       }
-      if (typeFilter && item.entry.entityType !== typeFilter) return false;
-      if (actorFilter && item.entry.actor !== actorFilter) return false;
       return true;
     });
-  }, [patientItems, typeFilter, actorFilter]);
+  }, [patientFilter, entries, patientEntries, typeFilter, actorFilter, rangeComplete, period]);
 
   const filteredPatient = patientFilter ? patientById.get(patientFilter) : undefined;
 
-  const entryList = (
-    <ol className="log-list">
-      {entries.map((e) => {
-        const label = patientLabel(e);
-        return (
-          <li key={e.id} className="log-row">
-            <span className="log-time">
-              {viewMode === 'day' ? formatTime(e.timestamp) : formatDateTime(e.timestamp)}
-            </span>
-            <span className="log-actor" title={e.actor}>
-              {actorLabel(initialsMap, e.actor)}
-            </span>
-            <span className="log-body">
-              <span className="log-summary">
-                {e.summary}
-                {label && (
-                  <button
-                    type="button"
-                    className="badge badge-patient log-badge log-badge-btn"
-                    title="Filtrer sur ce patient"
-                    onClick={() => setPatientFilter(e.patientId!)}
-                  >
-                    {label}
-                  </button>
-                )}
-              </span>
-              {e.detail && <span className="log-detail">{e.detail}</span>}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
-  );
+  const periodLabel = rangeComplete
+    ? `Du ${formatShortDate(period.from)} au ${formatShortDate(period.to)}`
+    : 'Tous les événements';
 
   return (
     <div>
@@ -274,11 +223,28 @@ export function AuditPage() {
 
       <div className="audit-filters">
         <label className="field">
+          <span>Type</span>
+          <select
+            value={typeFilter}
+            onChange={(e) => changeType(e.target.value as EntityTypeFilter)}
+            aria-label="Filtrer par type d’événement"
+          >
+            <option value="">Tous les types</option>
+            {TYPE_OPTIONS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
           <span>Patient</span>
           <select
             value={patientFilter}
             onChange={(e) => setPatientFilter(e.target.value)}
             aria-label="Filtrer par patient"
+            disabled={!patientAllowed}
+            title={patientAllowed ? undefined : 'Ce type d’événement ne concerne pas un patient'}
           >
             <option value="">Tous les patients</option>
             {patientOptions.map((p) => (
@@ -304,91 +270,50 @@ export function AuditPage() {
             ))}
           </select>
         </label>
-        <label className="field">
-          <span>Type</span>
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value as EntityTypeFilter)}
-            aria-label="Filtrer par type d’événement"
-          >
-            <option value="">Tous les types</option>
-            {TYPE_OPTIONS.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
+      </div>
+
+      <div className="day-nav period-nav">
+        <div className="seg-control" role="group" aria-label="Période affichée">
+          {PRESETS.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={`seg-option${preset === value ? ' seg-active' : ''}`}
+              aria-pressed={preset === value}
+              onClick={() => choosePreset(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <label className="period-field">
+          <span>Du</span>
+          <input
+            type="date"
+            className="day-nav-date"
+            value={period.from}
+            max={period.to || undefined}
+            onChange={(e) => changePeriod({ ...period, from: e.target.value })}
+            aria-label="Début de la période"
+          />
+        </label>
+        <label className="period-field">
+          <span>au</span>
+          <input
+            type="date"
+            className="day-nav-date"
+            value={period.to}
+            min={period.from || undefined}
+            onChange={(e) => changePeriod({ ...period, to: e.target.value })}
+            aria-label="Fin de la période"
+          />
         </label>
       </div>
 
-      {!patientFilter && (
-        <div className="day-nav">
-          <div className="seg-control" role="group" aria-label="Période affichée">
-            <button
-              type="button"
-              className={`seg-option${viewMode === 'day' ? ' seg-active' : ''}`}
-              aria-pressed={viewMode === 'day'}
-              onClick={() => setViewMode('day')}
-            >
-              Par jour
-            </button>
-            <button
-              type="button"
-              className={`seg-option${viewMode === 'all' ? ' seg-active' : ''}`}
-              aria-pressed={viewMode === 'all'}
-              onClick={() => setViewMode('all')}
-            >
-              Récents
-            </button>
-          </div>
-          {viewMode === 'day' && (
-            <>
-              <button
-                type="button"
-                className="btn btn-secondary day-nav-btn"
-                onClick={() => shiftDay(-1)}
-                aria-label="Jour précédent"
-              >
-                ‹
-              </button>
-              <input
-                type="date"
-                className="day-nav-date"
-                value={date}
-                onChange={(e) => {
-                  if (e.target.value) setDate(e.target.value);
-                }}
-                aria-label="Date affichée"
-              />
-              <button
-                type="button"
-                className="btn btn-secondary day-nav-btn"
-                onClick={() => shiftDay(1)}
-                aria-label="Jour suivant"
-              >
-                ›
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setDate(today)}
-                disabled={date === today}
-              >
-                Aujourd’hui
-              </button>
-            </>
-          )}
-        </div>
-      )}
-
-      {!patientFilter && viewMode === 'day' && (
-        <p className="day-nav-label">{formatLongDate(date)}</p>
-      )}
-      {patientFilter && (
-        <p className="day-nav-label">
-          {filteredPatient ? patientFullName(filteredPatient) : 'Patient'} — historique complet
-        </p>
-      )}
+      <p className="day-nav-label">
+        {filteredPatient ? `${patientFullName(filteredPatient)} — ` : ''}
+        {periodLabel}
+      </p>
 
       {loading ? (
         <Loading label="Chargement de l’historique…" />
@@ -397,56 +322,43 @@ export function AuditPage() {
           message={error}
           onRetry={() => {
             if (patientFilter) void loadPatient(patientFilter);
-            else if (viewMode === 'day') void loadDay(date);
             else void loadFirstPage();
           }}
         />
-      ) : patientFilter ? (
-        visiblePatientItems === null || visiblePatientItems.length === 0 ? (
-          <p className="empty-state">Aucun événement.</p>
-        ) : (
-          <ul className="history-list history-page-list">
-            {visiblePatientItems.map((item, i) =>
-              item.kind === 'slot' ? (
-                <li
-                  key={`s-${item.assignment.date}-${item.assignment.slot}-${i}`}
-                  className="history-item"
-                >
-                  <span className="history-chip chip-slot">Horaire</span>
-                  <div className="history-body">
-                    <div className="history-main">
-                      Attribué au {formatLongDate(item.assignment.date)}
-                    </div>
-                  </div>
-                </li>
-              ) : (
-                <li key={`a-${item.entry.id}`} className="history-item">
-                  <span className="history-chip chip-audit">Fiche</span>
-                  <div className="history-body">
-                    <div className="history-main">
-                      {AUDIT_ACTION_LABELS[item.entry.action] ?? item.entry.summary}
-                    </div>
-                    {item.entry.detail && (
-                      <div className="history-detail">{item.entry.detail}</div>
-                    )}
-                    <div className="history-meta">
-                      {actorLabel(initialsMap, item.entry.actor)} ·{' '}
-                      {formatDateTime(item.entry.timestamp)}
-                    </div>
-                  </div>
-                </li>
-              ),
-            )}
-          </ul>
-        )
-      ) : entries.length === 0 && (viewMode === 'day' || !cursor) ? (
-        <p className="empty-state">
-          {viewMode === 'day' ? 'Aucun événement ce jour.' : 'Aucun événement.'}
-        </p>
+      ) : visible.length === 0 && (patientFilter || !cursor) ? (
+        <p className="empty-state">Aucun événement pour cette période.</p>
       ) : (
         <>
-          {entryList}
-          {viewMode === 'all' && cursor && (
+          <ol className="log-list">
+            {visible.map((e) => {
+              const label = patientLabel(e);
+              return (
+                <li key={e.id} className="log-row">
+                  <span className="log-time">{formatDateTime(e.timestamp)}</span>
+                  <span className="log-actor" title={e.actor}>
+                    {actorLabel(initialsMap, e.actor)}
+                  </span>
+                  <span className="log-body">
+                    <span className="log-summary">
+                      {e.summary}
+                      {label && (
+                        <button
+                          type="button"
+                          className="badge badge-patient log-badge log-badge-btn"
+                          title="Filtrer sur ce patient"
+                          onClick={() => setPatientFilter(e.patientId!)}
+                        >
+                          {label}
+                        </button>
+                      )}
+                    </span>
+                    {e.detail && <span className="log-detail">{e.detail}</span>}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+          {!patientFilter && cursor && (
             <div className="load-more">
               <button
                 type="button"

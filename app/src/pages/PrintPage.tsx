@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApi } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import { ErrorBox, Loading } from '../components/Feedback';
 import { PatientSubline } from '../components/PatientSubline';
 import {
@@ -8,16 +9,24 @@ import {
   formatDdMm,
   formatLongDate,
   mondayOf,
-  nextMonday,
   parseIsoDate,
   toIsoDate,
   weekLabel,
   weekdaysOf,
 } from '../lib/dates';
 import { formatFrequency, patientFullName, sortPatientsByName } from '../lib/patients';
+import { loadPref, savePref } from '../lib/prefs';
 import type { Holiday, Patient, SlotAssignment, SlotId, WeekInfo } from '../types';
 
 const SLOT_ROWS: SlotId[] = ['R1', 'R2', 'DEP'];
+
+// Number of printed weeks (per-user preference, like the schedule's weeksShown)
+const PRINT_WEEKS_PREF = 'printWeeks';
+
+function parsePrintWeeks(v: string | null): number {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= 4 ? n : 1;
+}
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Une erreur inattendue est survenue.';
@@ -25,8 +34,15 @@ function errMessage(err: unknown): string {
 
 export function PrintPage() {
   const api = useApi();
-  const [startIso, setStartIso] = useState(() => toIsoDate(nextMonday()));
-  const [weeks, setWeeks] = useState(1);
+  const { sub } = useAuth();
+  // Default: the current week (the printout is usually made mid-week for the days ahead)
+  const [startIso, setStartIso] = useState(() => toIsoDate(mondayOf(new Date())));
+  const [weeks, setWeeks] = useState(() => parsePrintWeeks(loadPref(sub, PRINT_WEEKS_PREF)));
+
+  function changeWeeks(n: number) {
+    setWeeks(n);
+    savePref(sub, PRINT_WEEKS_PREF, String(n));
+  }
   const [slots, setSlots] = useState<SlotAssignment[]>([]);
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [weekInfos, setWeekInfos] = useState<WeekInfo[]>([]);
@@ -111,7 +127,7 @@ export function PrintPage() {
           </label>
           <label className="field field-inline">
             <span>Nombre de semaines</span>
-            <select value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>
+            <select value={weeks} onChange={(e) => changeWeeks(Number(e.target.value))}>
               <option value={1}>1</option>
               <option value={2}>2</option>
               <option value={3}>3</option>

@@ -174,7 +174,7 @@ with appropriate 4xx/5xx. 401 for missing/invalid token.
 | DELETE `/api/holidays` | `{date}` | `{ok: true}` |
 | GET `/api/settings` | — | `Settings` |
 | PUT `/api/settings` | `{infoBlock?, doctors?}` — any subset; omitted fields keep their value | `Settings` |
-| GET `/api/audit?limit=50&cursor=<opaque>` | — | `{entries: AuditEntry[], cursor: string \| null}` (desc) |
+| GET `/api/audit?limit=50&cursor=<opaque>[&from=YYYY-MM-DD&to=YYYY-MM-DD]` | — | `{entries: AuditEntry[], cursor: string \| null}` (desc); `from`/`to` (both or neither, from ≤ to) bound the list to a closed range of America/Toronto calendar days (local midnight bounds on the UTC timestamps) via the gsi1 key condition — no cost beyond the entries scanned |
 | GET `/api/audit?date=YYYY-MM-DD` | — | `{entries: AuditEntry[]}` — all entries whose timestamp falls on that date, ASCENDING (chronological); `date` and `cursor` are mutually exclusive |
 | GET `/api/users` | — | `AppUser[]` (active users with initials merged from USER# items, then soft-deleted tombstones flagged `deleted: true`) |
 | POST `/api/users/invite` | `{email}` | `{ok: true}` — Cognito AdminCreateUser, temp password emailed |
@@ -182,7 +182,7 @@ with appropriate 4xx/5xx. 401 for missing/invalid token.
 | PUT `/api/users/initials` | `{email, initials}` — email in BODY (not URL); initials trimmed, ≤ 8 chars, "" clears | `AppUser` |
 
 Audit filters: `GET /api/audit` also accepts optional `entityType=<enum value>` and
-`actor=<email>` params, combinable with each other and with either `cursor` or `date`
+`actor=<email>` params, combinable with each other and with either `cursor`/`from`/`to` or `date`
 (actor is an email but arrives in a query string only as an exact-match filter on staff —
 not patient PII). Filtering uses a `FilterExpression` with an internal fill-the-limit loop,
 so a returned page may be shorter than `limit` even when a `cursor` is returned; an empty
@@ -310,22 +310,23 @@ API base for the SPA is always relative `/api` (same origin). For local dev, Vit
   Tx dern. (`lastTreatment`) and Tx proch. (`nextTreatment`) as "JJ/MM" or "—", and the
   `infoBlock`. `@media print`
   stylesheet, "Imprimer" → `window.print()`.
-- **Historique** — filterable event log. Filter bar: Patient (searchable select, "Prénom Nom"
-  fr-CA alphabetical; purged patients listed as "Patient supprimé (le <date>)"), Utilisateur
-  (select incl. soft-deleted users), Type (Patients / Horaire / Congés / Semaines / Réglages /
-  Utilisateurs → entityType). Three view modes:
-  1. No patient filter, no user/type filter → day-at-a-time view as before: date navigator
-     (‹ jour précédent | date picker | jour suivant ›, default today) showing that day's events
-     CHRONOLOGICALLY (ascending) as a compact list (time · actor initials · summary/detail ·
-     patient badge), via GET /api/audit?date=.
-  2. User and/or type filter active → same day view with `actor`/`entityType` params, or the
-     dateless cursor-paged list (desc) with a "Charger plus" button.
-  3. Patient filter active → all-time view for that patient from GET /api/patients/:id/audit +
-     /:id/history: their attribute changes (who archived and why, frequency changes…) merged
-     chronologically with their slot assignments — answers "all appointments for this patient".
-  Actor shown as their initials (email→label map from /api/users, active-wins/newest-tombstone
-  rule), falling back to the email. Patient badge joined from patientId as before. Clear empty
-  state ("Aucun événement ce jour" / "Aucun événement").
+- **Historique** — filterable event log, ONE layout for every mode: a compact list, newest
+  first, of (date + time · actor initials · summary with the patient badge when relevant ·
+  detail underneath). Filter bar, left to right: Type (Patients / Horaire / Congés / Semaines /
+  Réglages / Utilisateurs → entityType), Patient (select, "Prénom Nom" fr-CA alphabetical,
+  purged patients as "Patient supprimé (le <date>)"; DISABLED — and cleared — when the chosen
+  type is not patient-related, i.e. anything but "Tous les types" / Patients / Horaire),
+  Utilisateur (select incl. soft-deleted users). Period row: presets "7 derniers jours"
+  (default) / "30 derniers jours" / "Tout" and a "Du … au …" date-range pair; editing a date
+  deselects the presets. Data:
+  1. No patient filter → GET /api/audit with `entityType`/`actor`/`from`/`to`, cursor-paged
+     with a "Charger plus" button ("Tout" sends no range).
+  2. Patient filter active → GET /api/patients/:id/audit (that patient's whole partition,
+     fiche changes AND slot events), filtered client-side by type / actor / period.
+  The patient filter is deep-linkable (`/historique?patient=<id>` — a UUID, not PII); the
+  patient badge on a row sets it. Actor shown as their initials (email→label map from
+  /api/users, active-wins/newest-tombstone rule), falling back to the email. Empty state:
+  "Aucun événement pour cette période."
 - **Nav** — on small viewports (≤ 720px) the top nav collapses to a brand + hamburger button
   opening a menu (links, user identity, Déconnexion); no wrapped multi-row nav.
 - **Patient history** (modal from Patients) — merged, chronological: the patient's audit entries

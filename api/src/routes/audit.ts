@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { ddb, TABLE } from '../db';
 import { type AuditItem, auditItemToEntry } from '../audit';
-import { type AppEnv, type AuditEntry, isValidDate } from '../types';
+import { type AppEnv, type AuditEntry, isValidDate, torontoMidnightUtc } from '../types';
 
 function encodeCursor(key: Record<string, unknown>): string {
   return Buffer.from(JSON.stringify(key), 'utf8').toString('base64url');
@@ -56,7 +56,8 @@ const MAX_FILL_PAGES = 20;
 
 export const audit = new Hono<AppEnv>();
 
-// GET /api/audit?limit=50&cursor=<opaque> — newest first
+// GET /api/audit?limit=50&cursor=<opaque>[&from=YYYY-MM-DD&to=YYYY-MM-DD] — newest first,
+//   optionally bounded to a closed date range (both bounds required together)
 // GET /api/audit?date=YYYY-MM-DD — that day's entries, ascending, no pagination
 // Optional filters on both modes: &entityType=<enum>&actor=<email> (exact match;
 // staff emails, not patient PII — see CONTRACT.md).
@@ -80,6 +81,9 @@ audit.get('/', async (c) => {
   if (dateRaw !== undefined) {
     if (c.req.query('cursor') !== undefined) {
       return c.json({ error: 'Les paramètres date et cursor sont mutuellement exclusifs' }, 400);
+    }
+    if (c.req.query('from') !== undefined || c.req.query('to') !== undefined) {
+      return c.json({ error: 'Les paramètres date et from/to sont mutuellement exclusifs' }, 400);
     }
     if (!isValidDate(dateRaw)) {
       return c.json({ error: 'Paramètre date invalide (format AAAA-MM-JJ)' }, 400);
@@ -120,6 +124,22 @@ audit.get('/', async (c) => {
     limit = n;
   }
 
+  // Optional closed date range in the user's (Toronto) days: gsi1sk is
+  // `<ISO UTC timestamp>#<rand>`, so bound it by local midnight of `from` and of
+  // the day after `to` (an entry at that exact millisecond is a negligible edge).
+  const fromRaw = c.req.query('from');
+  const toRaw = c.req.query('to');
+  if ((fromRaw === undefined) !== (toRaw === undefined)) {
+    return c.json({ error: 'Les paramètres from et to doivent être fournis ensemble' }, 400);
+  }
+  if (fromRaw !== undefined && (!isValidDate(fromRaw) || !isValidDate(toRaw))) {
+    return c.json({ error: 'Paramètres from/to invalides (format AAAA-MM-JJ)' }, 400);
+  }
+  if (fromRaw !== undefined && toRaw !== undefined && fromRaw > toRaw) {
+    return c.json({ error: 'Le paramètre from doit précéder to' }, 400);
+  }
+  const ranged = fromRaw !== undefined && toRaw !== undefined;
+
   let exclusiveStartKey: Record<string, unknown> | undefined;
   const cursorRaw = c.req.query('cursor');
   if (cursorRaw) {
@@ -139,10 +159,18 @@ audit.get('/', async (c) => {
       new QueryCommand({
         TableName: TABLE,
         IndexName: 'gsi1',
-        KeyConditionExpression: 'gsi1pk = :pk',
+        KeyConditionExpression: ranged
+          ? 'gsi1pk = :pk AND gsi1sk BETWEEN :from AND :to'
+          : 'gsi1pk = :pk',
         FilterExpression,
         ExpressionAttributeNames,
-        ExpressionAttributeValues: { ':pk': 'AUDIT', ...values },
+        ExpressionAttributeValues: {
+          ':pk': 'AUDIT',
+          ...(ranged
+            ? { ':from': torontoMidnightUtc(fromRaw), ':to': torontoMidnightUtc(toRaw, 1) }
+            : {}),
+          ...values,
+        },
         ScanIndexForward: false,
         Limit: limit,
         ExclusiveStartKey: lastKey,

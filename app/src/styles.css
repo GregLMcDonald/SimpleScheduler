@@ -2227,6 +2227,26 @@ td.cell-highlight .slot-filled {
   min-width: 0;
 }
 
+.audit-filters select:disabled {
+  color: var(--ink-faint);
+  background: #f3f5f7;
+  cursor: not-allowed;
+}
+
+/* Period row: presets + "Du … au …" date pair */
+.period-nav {
+  row-gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.period-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
 /* Patient badge as a filter shortcut */
 .log-badge-btn {
   font: inherit;

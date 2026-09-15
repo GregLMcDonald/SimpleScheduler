@@ -84,6 +84,9 @@ export interface Api {
 export interface AuditFilters {
   entityType?: AuditEntry['entityType'];
   actor?: string;
+  /** Closed date range (YYYY-MM-DD, both or neither) — paged list only. */
+  from?: string;
+  to?: string;
 }
 
 function filterQuery(filters?: AuditFilters): string {
@@ -91,6 +94,9 @@ function filterQuery(filters?: AuditFilters): string {
   const parts: string[] = [];
   if (filters.entityType) parts.push(`entityType=${encodeURIComponent(filters.entityType)}`);
   if (filters.actor) parts.push(`actor=${encodeURIComponent(filters.actor)}`);
+  if (filters.from && filters.to) {
+    parts.push(`from=${encodeURIComponent(filters.from)}`, `to=${encodeURIComponent(filters.to)}`);
+  }
   return parts.length > 0 ? `&${parts.join('&')}` : '';
 }
 

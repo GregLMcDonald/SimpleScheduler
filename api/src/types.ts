@@ -115,6 +115,27 @@ export function torontoToday(): string {
   }).format(new Date());
 }
 
+/**
+ * UTC instant (ISO 8601) of local midnight in America/Toronto for a YYYY-MM-DD
+ * date, `dayOffset` days later — used to bound audit ranges in the user's day.
+ */
+export function torontoMidnightUtc(date: string, dayOffset = 0): string {
+  const y = Number(date.slice(0, 4));
+  const m = Number(date.slice(5, 7));
+  const d = Number(date.slice(8, 10));
+  const noonUtc = Date.UTC(y, m - 1, d + dayOffset, 12);
+  // Toronto is UTC-4 (EDT) or UTC-5 (EST): probe the local hour at noon UTC.
+  const localHour = Number(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Toronto',
+      hour: 'numeric',
+      hourCycle: 'h23',
+    }).format(new Date(noonUtc)),
+  );
+  const offsetHours = 12 - localHour;
+  return new Date(Date.UTC(y, m - 1, d + dayOffset, offsetHours)).toISOString();
+}
+
 /** Valid YYYY-MM-DD calendar date. */
 export function isValidDate(s: unknown): s is string {
   if (typeof s !== 'string' || !DATE_RE.test(s)) return false;

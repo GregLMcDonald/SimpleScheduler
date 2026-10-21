@@ -340,7 +340,7 @@ API base for the SPA is always relative `/api` (same origin). For local dev, Vit
 - **Réglages** — edit infoBlock; "Médecins de la semaine" section: ordered list of names
   (add / remove, saved via PUT /api/settings `{doctors}`) that feeds the Horaire select —
   removing a name never alters weeks already stamped with it; user list (email, initials — editable inline via
-  PUT /api/users/initials —, statut, date) + "Inviter" (email) + per-user "Supprimer" action
+  PUT /api/users/initials —, statut, date) + "Inviter" (email) + per-user "Retirer" action (all list/table row removals use "Retirer"; only the patient purge says "Supprimer définitivement")
   with a French confirm dialog (explains the account is removed, the email can be re-invited,
   and history keeps showing their initials/email); soft-deleted users hidden behind an
   "Afficher les utilisateurs supprimés" toggle; own account not deletable. "Jours fériés"

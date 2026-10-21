@@ -54,7 +54,7 @@ function AppShell() {
           <span className="brand">Horaire ECT</span>
           {LOCAL_DEV && (
             <label className="dev-banner" title="Données locales — aucun lien avec la production">
-              DEV LOCAL
+              DEV<span className="dev-banner-full"> LOCAL</span>
               <select
                 value={email ?? ''}
                 onChange={(e) => switchLocalUser(e.target.value)}

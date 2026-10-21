@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthContext';
 import { ErrorBox, Loading } from '../components/Feedback';
 import { PatientFormDialog } from '../components/PatientFormDialog';
 import { PatientSubline } from '../components/PatientSubline';
+import { useToast } from '../components/Toast';
 import {
   addDays,
   formatDdMm,
@@ -82,6 +83,7 @@ interface PendingDrag {
 
 export function SchedulePage() {
   const api = useApi();
+  const toast = useToast();
   const { sub } = useAuth();
   const [monday, setMonday] = useState<Date>(() => mondayOf(new Date()));
   const [slots, setSlots] = useState<SlotAssignment[]>([]);
@@ -221,17 +223,39 @@ export function SchedulePage() {
     void load();
   }, [load]);
 
-  // Deselect when tapping elsewhere
+  // Deselect when TAPPING elsewhere — a tap is pointerdown + pointerup on the
+  // same spot. A touch that starts a scroll (to carry a selected card up to
+  // the grid) moves or gets cancelled, and must keep the selection.
   useEffect(() => {
+    const TAP_SLOP_PX = 10;
+    let start: { x: number; y: number } | null = null;
+    function isInteractive(t: EventTarget | null) {
+      const el = t as HTMLElement | null;
+      return !!el && !!el.closest('.slot, .palette-card, .slot-menu');
+    }
     function onDocPointerDown(e: PointerEvent) {
-      const t = e.target as HTMLElement | null;
-      if (t && t.closest('.slot, .palette-card, .slot-menu')) return;
+      start = isInteractive(e.target) ? null : { x: e.clientX, y: e.clientY };
+    }
+    function onDocPointerUp(e: PointerEvent) {
+      if (!start) return;
+      const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP_PX;
+      start = null;
+      if (moved || isInteractive(e.target)) return;
       setSelectedSlot(null);
       setSelectedPatient(null);
       setAssignedMenu(null);
     }
+    function onDocPointerCancel() {
+      start = null; // the browser took over (scroll): not a tap
+    }
     document.addEventListener('pointerdown', onDocPointerDown);
-    return () => document.removeEventListener('pointerdown', onDocPointerDown);
+    document.addEventListener('pointerup', onDocPointerUp);
+    document.addEventListener('pointercancel', onDocPointerCancel);
+    return () => {
+      document.removeEventListener('pointerdown', onDocPointerDown);
+      document.removeEventListener('pointerup', onDocPointerUp);
+      document.removeEventListener('pointercancel', onDocPointerCancel);
+    };
   }, []);
 
   const patientById = useMemo(() => {
@@ -300,6 +324,7 @@ export function SchedulePage() {
     next: SlotAssignment[],
     fn: () => Promise<unknown>,
     affectedPatientId: string,
+    confirmation: string,
   ) {
     setActionError(null);
     const prev = slots;
@@ -311,6 +336,7 @@ export function SchedulePage() {
       setActionError(errMessage(err));
       return;
     }
+    toast.success(confirmation);
     // Silent resync: only the visible week's schedule + only the affected
     // patient, run concurrently. The mutation succeeded, so a resync failure
     // never rolls back the optimistic state.
@@ -335,6 +361,7 @@ export function SchedulePage() {
       [...slots.filter((s) => !(s.date === date && s.slot === slot)), optimistic],
       () => api.putSlot({ date, slot, patientId }),
       patientId,
+      `Traitement placé le ${formatDdMm(date)}`,
     );
   }
 
@@ -344,6 +371,7 @@ export function SchedulePage() {
       slots.filter((s) => !(s.date === a.date && s.slot === a.slot)),
       () => api.clearSlot({ date: a.date, slot: a.slot }),
       a.patientId,
+      `Traitement retiré du ${formatDdMm(a.date)}`,
     );
   }
 
@@ -357,6 +385,7 @@ export function SchedulePage() {
         await api.putSlot({ date, slot, patientId: a.patientId });
       },
       a.patientId,
+      `Traitement déplacé au ${formatDdMm(date)}`,
     );
   }
 
@@ -571,6 +600,7 @@ export function SchedulePage() {
 
   function onPatientSaved(saved: Patient) {
     setEditFor(null);
+    toast.success('Patient enregistré');
     // The endpoint returns the updated patient: merge it directly, no refetch
     setPatients((ps) => ps.map((p) => (p.id === saved.id ? saved : p)));
   }
@@ -599,6 +629,7 @@ export function SchedulePage() {
         ...ws.filter((w) => w.weekStart !== weekIso),
         { weekStart: weekIso, doctor: value },
       ]);
+      toast.success(value ? `Médecin de la semaine : ${value}` : 'Médecin de la semaine effacé');
     } catch (err) {
       setActionError(errMessage(err));
     }

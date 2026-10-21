@@ -7,6 +7,7 @@ import { Modal } from '../components/Modal';
 import { ErrorBox, Loading } from '../components/Feedback';
 import { PatientFormDialog } from '../components/PatientFormDialog';
 import { PatientSubline } from '../components/PatientSubline';
+import { useToast } from '../components/Toast';
 import { formatDateTime, formatLongDate } from '../lib/dates';
 import {
   formatFrequencyRatio,
@@ -39,6 +40,7 @@ type HistoryItem =
 
 export function PatientsPage() {
   const api = useApi();
+  const toast = useToast();
   const { sub } = useAuth();
   const [patients, setPatients] = useState<Patient[]>([]);
   const [users, setUsers] = useState<AppUser[]>([]);
@@ -109,11 +111,12 @@ export function PatientsPage() {
     return sortPatients(filtered, sort);
   }, [patients, showArchived, sort]);
 
-  async function mutate(fn: () => Promise<unknown>): Promise<boolean> {
+  async function mutate(fn: () => Promise<unknown>, confirmation: string): Promise<boolean> {
     setBusy(true);
     setActionError(null);
     try {
       await fn();
+      toast.success(confirmation);
       await load();
       return true;
     } catch (err) {
@@ -127,6 +130,9 @@ export function PatientsPage() {
   function onPatientSaved(saved: Patient, warning: string | null) {
     setForm(undefined);
     setActionError(warning);
+    if (!warning) {
+      toast.success(patients.some((p) => p.id === saved.id) ? 'Patient enregistré' : 'Patient créé');
+    }
     setPatients((ps) =>
       ps.some((p) => p.id === saved.id) ? ps.map((p) => (p.id === saved.id ? saved : p)) : [...ps, saved],
     );
@@ -141,6 +147,7 @@ export function PatientsPage() {
     try {
       await api.archivePatient(archiveFor.id, body);
       setArchiveFor(null);
+      toast.success('Patient archivé');
       await load();
     } catch (err) {
       setArchiveError(errMessage(err));
@@ -174,7 +181,7 @@ export function PatientsPage() {
 
   async function confirmPurge() {
     if (!purgeFor || purgeText !== 'SUPPRIMER') return;
-    const ok = await mutate(() => api.purgePatient(purgeFor.id));
+    const ok = await mutate(() => api.purgePatient(purgeFor.id), 'Patient supprimé définitivement');
     if (ok) {
       setPurgeFor(null);
       setPurgeText('');
@@ -314,7 +321,7 @@ export function PatientsPage() {
                               role="menuitem"
                               onClick={() => {
                                 setMenuFor(null);
-                                void mutate(() => api.reactivatePatient(p.id));
+                                void mutate(() => api.reactivatePatient(p.id), 'Patient réactivé');
                               }}
                             >
                               Réactiver

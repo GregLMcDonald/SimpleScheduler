@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useRef,
   useState,
   type FormEvent,
   type KeyboardEvent,
@@ -10,6 +9,7 @@ import { useApi } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { Modal } from '../components/Modal';
 import { ErrorBox, Loading } from '../components/Feedback';
+import { useToast } from '../components/Toast';
 import { formatLongDate, formatShortDate } from '../lib/dates';
 import type { AppUser, Holiday } from '../types';
 
@@ -22,7 +22,7 @@ const USER_STATUS_LABELS: Record<string, string> = {
   CONFIRMED: 'Actif',
   FORCE_CHANGE_PASSWORD: 'Invitation envoyée',
   RESET_REQUIRED: 'Réinitialisation requise',
-  DELETED: 'Supprimé',
+  DELETED: 'Retiré',
 };
 
 function userStatusLabel(status: string): string {
@@ -31,6 +31,7 @@ function userStatusLabel(status: string): string {
 
 export function SettingsPage() {
   const api = useApi();
+  const toast = useToast();
   const { email: ownEmail } = useAuth();
   const [infoBlock, setInfoBlock] = useState('');
   const [showDeletedUsers, setShowDeletedUsers] = useState(false);
@@ -42,7 +43,6 @@ export function SettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
@@ -50,7 +50,7 @@ export function SettingsPage() {
   const [editingInitials, setEditingInitials] = useState<string | null>(null); // email being edited
   const [initialsDraft, setInitialsDraft] = useState('');
   const [initialsError, setInitialsError] = useState<string | null>(null);
-  const initialsCancelled = useRef(false);
+  const [initialsBusy, setInitialsBusy] = useState(false);
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [holidayDate, setHolidayDate] = useState('');
   const [holidayLabel, setHolidayLabel] = useState('');
@@ -90,11 +90,10 @@ export function SettingsPage() {
     e.preventDefault();
     setSaving(true);
     setSaveError(null);
-    setSaved(false);
     try {
       const res = await api.putSettings({ infoBlock });
       setInfoBlock(res.infoBlock);
-      setSaved(true);
+      toast.success('Informations pour l’équipe enregistrées');
     } catch (err) {
       setSaveError(errMessage(err));
     } finally {
@@ -102,12 +101,13 @@ export function SettingsPage() {
     }
   }
 
-  async function saveDoctors(next: string[]) {
+  async function saveDoctors(next: string[], confirmation: string) {
     setDoctorBusy(true);
     setDoctorError(null);
     try {
       const res = await api.putSettings({ doctors: next });
       setDoctors(res.doctors);
+      toast.success(confirmation);
       return true;
     } catch (err) {
       setDoctorError(errMessage(err));
@@ -125,7 +125,7 @@ export function SettingsPage() {
       setDoctorError('Ce médecin est déjà dans la liste.');
       return;
     }
-    if (await saveDoctors([...doctors, name])) setDoctorName('');
+    if (await saveDoctors([...doctors, name], `${name} ajouté à la liste`)) setDoctorName('');
   }
 
   async function invite(e: FormEvent) {
@@ -136,6 +136,7 @@ export function SettingsPage() {
     try {
       await api.inviteUser(inviteEmail.trim());
       setInviteSuccess(true);
+      toast.success('Invitation envoyée');
       setInviteEmail('');
       setUsers(await api.listUsers());
     } catch (err) {
@@ -147,25 +148,30 @@ export function SettingsPage() {
 
   function startEditInitials(u: AppUser) {
     setInitialsError(null);
-    initialsCancelled.current = false;
     setInitialsDraft(u.initials);
     setEditingInitials(u.email);
   }
 
+  // Explicit save (✓ button or Enter) — never on blur, so the user always
+  // sees the confirmation toast or the error.
   async function saveInitials(email: string) {
-    if (initialsCancelled.current) {
-      initialsCancelled.current = false;
+    const initials = initialsDraft.trim();
+    const current = users.find((u) => u.email === email);
+    if (current && current.initials === initials) {
+      setEditingInitials(null); // nothing to do
       return;
     }
-    const initials = initialsDraft.trim();
-    setEditingInitials(null);
-    const current = users.find((u) => u.email === email);
-    if (current && current.initials === initials) return; // nothing to do
+    setInitialsBusy(true);
+    setInitialsError(null);
     try {
       const updated = await api.putUserInitials({ email, initials });
       setUsers((prev) => prev.map((u) => (u.email === email ? updated : u)));
+      setEditingInitials(null);
+      toast.success(initials ? `Initiales enregistrées : ${initials}` : 'Initiales effacées');
     } catch (err) {
       setInitialsError(errMessage(err));
+    } finally {
+      setInitialsBusy(false);
     }
   }
 
@@ -185,6 +191,7 @@ export function SettingsPage() {
       );
       setHolidayDate('');
       setHolidayLabel('');
+      toast.success(`Férié enregistré : ${saved.label} (${formatShortDate(saved.date)})`);
     } catch (err) {
       setHolidayError(errMessage(err));
     } finally {
@@ -201,6 +208,7 @@ export function SettingsPage() {
     try {
       await api.deleteHoliday({ date: h.date });
       setHolidays((prev) => prev.filter((x) => x.date !== h.date));
+      toast.success(`Férié retiré : ${h.label}`);
     } catch (err) {
       setHolidayError(errMessage(err));
     } finally {
@@ -215,6 +223,7 @@ export function SettingsPage() {
     try {
       await api.deleteUser(deleteFor.email);
       setDeleteFor(null);
+      toast.success('Utilisateur retiré');
       setUsers(await api.listUsers());
     } catch (err) {
       setDeleteError(errMessage(err));
@@ -223,12 +232,11 @@ export function SettingsPage() {
     }
   }
 
-  function initialsKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+  function initialsKeyDown(e: KeyboardEvent<HTMLInputElement>, email: string) {
     if (e.key === 'Enter') {
       e.preventDefault();
-      e.currentTarget.blur(); // the blur triggers the save
+      void saveInitials(email);
     } else if (e.key === 'Escape') {
-      initialsCancelled.current = true;
       setEditingInitials(null);
     }
   }
@@ -271,10 +279,7 @@ export function SettingsPage() {
             className="info-block-editor"
             rows={8}
             value={infoBlock}
-            onChange={(e) => {
-              setInfoBlock(e.target.value);
-              setSaved(false);
-            }}
+            onChange={(e) => setInfoBlock(e.target.value)}
             aria-label="Informations pour l’équipe"
           />
           {saveError && <ErrorBox message={saveError} />}
@@ -282,7 +287,6 @@ export function SettingsPage() {
             <button type="submit" className="btn btn-primary" disabled={saving}>
               {saving ? 'Enregistrement…' : 'Enregistrer'}
             </button>
-            {saved && <span className="save-confirm">Enregistré.</span>}
           </div>
         </form>
       </section>
@@ -305,7 +309,7 @@ export function SettingsPage() {
                   type="button"
                   className="btn-link btn-link-danger"
                   disabled={doctorBusy}
-                  onClick={() => void saveDoctors(doctors.filter((x) => x !== d))}
+                  onClick={() => void saveDoctors(doctors.filter((x) => x !== d), `${d} retiré de la liste`)}
                 >
                   Retirer
                 </button>
@@ -370,17 +374,39 @@ export function SettingsPage() {
                       {u.deleted ? (
                         <span>{u.initials || '—'}</span>
                       ) : editingInitials === u.email ? (
-                        <input
-                          type="text"
-                          className="initials-input"
-                          value={initialsDraft}
-                          maxLength={8}
-                          autoFocus
-                          aria-label={`Initiales de ${u.email}`}
-                          onChange={(e) => setInitialsDraft(e.target.value)}
-                          onKeyDown={initialsKeyDown}
-                          onBlur={() => void saveInitials(u.email)}
-                        />
+                        <span className="initials-editor">
+                          <input
+                            type="text"
+                            className="initials-input"
+                            value={initialsDraft}
+                            maxLength={8}
+                            autoFocus
+                            disabled={initialsBusy}
+                            aria-label={`Initiales de ${u.email}`}
+                            onChange={(e) => setInitialsDraft(e.target.value)}
+                            onKeyDown={(e) => initialsKeyDown(e, u.email)}
+                          />
+                          <button
+                            type="button"
+                            className="btn-mini btn-mini-ok"
+                            aria-label="Enregistrer les initiales"
+                            title="Enregistrer"
+                            disabled={initialsBusy}
+                            onClick={() => void saveInitials(u.email)}
+                          >
+                            ✓
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-mini"
+                            aria-label="Annuler"
+                            title="Annuler"
+                            disabled={initialsBusy}
+                            onClick={() => setEditingInitials(null)}
+                          >
+                            ✕
+                          </button>
+                        </span>
                       ) : (
                         <button
                           type="button"
@@ -400,7 +426,7 @@ export function SettingsPage() {
                     <td>
                       {u.deleted
                         ? u.deletedAt
-                          ? `Supprimé le ${formatShortDate(u.deletedAt.slice(0, 10))}`
+                          ? `Retiré le ${formatShortDate(u.deletedAt.slice(0, 10))}`
                           : '—'
                         : formatShortDate(u.createdAt.slice(0, 10))}
                     </td>
@@ -414,7 +440,7 @@ export function SettingsPage() {
                             setDeleteFor(u);
                           }}
                         >
-                          Supprimer
+                          Retirer
                         </button>
                       )}
                     </td>
@@ -431,7 +457,7 @@ export function SettingsPage() {
               checked={showDeletedUsers}
               onChange={(e) => setShowDeletedUsers(e.target.checked)}
             />
-            Afficher les utilisateurs supprimés
+            Afficher les utilisateurs retirés
           </label>
         )}
 
@@ -459,9 +485,9 @@ export function SettingsPage() {
       </section>
 
       {deleteFor && (
-        <Modal title="Supprimer l’utilisateur" onClose={() => setDeleteFor(null)}>
+        <Modal title="Retirer l’utilisateur" onClose={() => setDeleteFor(null)}>
           <p>
-            Supprimer le compte de <strong>{deleteFor.email}</strong> ?
+            Retirer le compte de <strong>{deleteFor.email}</strong> ?
           </p>
           <p>
             Cette personne ne pourra plus se connecter. Son courriel pourra être invité de
@@ -479,7 +505,7 @@ export function SettingsPage() {
               disabled={deleting}
               onClick={() => void confirmDeleteUser()}
             >
-              {deleting ? 'Suppression…' : 'Supprimer'}
+              {deleting ? 'Retrait…' : 'Retirer'}
             </button>
           </div>
         </Modal>

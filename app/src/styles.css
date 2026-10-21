@@ -380,26 +380,36 @@ h3 {
 .dev-banner {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  background: var(--warning);
-  color: #fff;
-  font-size: 0.72rem;
+  gap: 0.3rem;
+  background: var(--warning-soft);
+  color: var(--warning);
+  border: 1px solid #f0d9b5;
+  font-size: 0.62rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  padding: 0.15rem 0.3rem 0.15rem 0.5rem;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  padding: 0.1rem 0.25rem 0.1rem 0.5rem;
   border-radius: 999px;
   margin-left: 0.5rem;
+  opacity: 0.85;
+}
+
+.dev-banner:hover,
+.dev-banner:focus-within {
+  opacity: 1;
 }
 
 .dev-banner select {
   font: inherit;
-  font-weight: 600;
+  font-size: 0.72rem;
+  font-weight: 500;
   letter-spacing: 0;
   border: none;
   border-radius: 999px;
-  padding: 0.05rem 0.3rem;
-  background: rgba(255, 255, 255, 0.9);
-  color: var(--ink);
+  padding: 0.05rem 0.2rem;
+  background: transparent;
+  color: var(--warning);
+  max-width: 7.5rem;
 }
 
 .brand {
@@ -1135,6 +1145,8 @@ button.slot-empty:hover:not(:disabled) {
   line-height: 18px;
   text-align: center;
   pointer-events: none;
+  /* Above the previous row's overlaid pencil button (mobile), which it abuts */
+  z-index: 2;
 }
 
 .palette-card:hover {
@@ -1665,11 +1677,6 @@ button.slot-empty:hover:not(:disabled) {
   margin-top: 0.9rem;
 }
 
-.save-confirm {
-  color: var(--success);
-  font-weight: 550;
-}
-
 .invite-form {
   display: flex;
   align-items: flex-end;
@@ -1799,7 +1806,8 @@ button.slot-empty:hover:not(:disabled) {
 
 .initials-input {
   font: inherit;
-  width: 6.5rem;
+  width: 5.5rem;
+  min-height: 44px;
   padding: 0.2rem 0.45rem;
   border: 1px solid var(--accent);
   border-radius: 6px;
@@ -1808,6 +1816,52 @@ button.slot-empty:hover:not(:disabled) {
 .initials-input:focus {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+/* Inline editor: field + ✓ / ✕ (44px tap targets); explicit save, never on blur */
+.initials-editor {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.btn-mini {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn-mini:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.btn-mini:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-mini-ok {
+  background: var(--success);
+  border-color: var(--success);
+  color: #fff;
+}
+
+.btn-mini-ok:hover:not(:disabled) {
+  background: #256641;
+  color: #fff;
 }
 
 /* ===== Print: controls + document ===== */
@@ -2072,6 +2126,19 @@ button.slot-empty:hover:not(:disabled) {
     padding: 1.25rem 0.6rem 3rem;
   }
 
+  .dev-banner {
+    margin-left: 0;
+    padding-left: 0.4rem;
+  }
+
+  .dev-banner-full {
+    display: none;
+  }
+
+  .dev-banner select {
+    max-width: 6rem;
+  }
+
   /* Compact bar: brand + hamburger; the menu replaces the links */
   .nav-links,
   .nav-user {
@@ -2125,6 +2192,49 @@ button.slot-empty:hover:not(:disabled) {
 
   /* No palette gutter: long-press pickup means the list needs no scroll margin,
      and the header/info columns have no touch targets to protect. */
+
+  /* The pencil column is dropped: the edit button overlays the card's
+     bottom-right corner (both occupy grid cell 1 of the row). The card keeps
+     room for it on the right; the count badge lives in the top-right corner. */
+  .palette-row,
+  .palette-list-head {
+    grid-template-columns: minmax(0, 1fr) 2.75rem 3rem 3rem;
+  }
+
+  .palette-col-freq {
+    grid-column: 2;
+  }
+
+  .palette-col-tx-group {
+    grid-column: 3 / 5;
+  }
+
+  .palette-col-dern {
+    grid-column: 3;
+  }
+
+  .palette-col-proch {
+    grid-column: 4;
+  }
+
+  .palette-row .palette-card {
+    grid-column: 1;
+    grid-row: 1;
+    padding-right: 2.4rem;
+  }
+
+  .palette-row .palette-edit-btn {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: end;
+    align-self: end;
+    position: relative;
+    z-index: 1;
+    width: 40px;
+    min-height: 40px;
+    margin: 0 2px 2px 0;
+    background: rgba(255, 255, 255, 0.85);
+  }
 
   /* Both segmented controls (sort + frequency) side by side on one row */
   .palette-head {
@@ -2346,4 +2456,123 @@ td.cell-highlight .slot-filled {
 
 .history-page-list {
   max-width: 640px;
+}
+
+/* ===== ML feedback batch (2026-10): save confirmations, mobile week bar ===== */
+
+/* Transient confirmations ("toasts"): top-centre just under the nav bar, tap to
+   dismiss. Anchored to the TOP on purpose: a bottom-anchored fixed element
+   ends up hidden behind the on-screen keyboard on iOS (e.g. saving the info
+   block while the textarea still has focus). */
+.toast-stack {
+  position: fixed;
+  left: 50%;
+  top: calc(4.5rem + env(safe-area-inset-top, 0px));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  z-index: 300;
+  width: min(calc(100% - 2rem), 480px);
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 550;
+  padding: 0.7rem 1rem;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  box-shadow: 0 6px 20px rgba(31, 41, 51, 0.22);
+  cursor: pointer;
+  text-align: left;
+  max-width: 100%;
+  animation: toast-in 0.18s ease-out;
+}
+
+.toast-success {
+  background: var(--success);
+  color: #fff;
+}
+
+.toast-error {
+  background: var(--danger);
+  color: #fff;
+}
+
+.toast-icon {
+  flex: none;
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.22);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}
+
+/* Modal footer: stays visible while a long form (patient) scrolls on a phone */
+.modal-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--card);
+  padding: 0.75rem 0 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+@media (max-width: 720px) {
+  /* Week bar: the doctor always sits under the week title, never beside it */
+  .week-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.15rem;
+  }
+
+  .week-bar .doctor-display {
+    padding-left: 0;
+  }
+
+  .week-bar .doctor-input {
+    min-width: 0;
+    width: 100%;
+  }
+
+  /* Modal buttons: full width, primary action on top */
+  .modal-actions {
+    flex-direction: column-reverse;
+    gap: 0.5rem;
+  }
+
+  .modal-actions .btn {
+    width: 100%;
+  }
+
+  .toast-stack {
+    top: calc(4.25rem + env(safe-area-inset-top, 0px));
+  }
 }

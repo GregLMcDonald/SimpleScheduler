@@ -1,6 +1,8 @@
 resource "aws_kms_key" "app" {
-  description         = "${var.app_name} — PII field encryption (patient names, file numbers, audit detail) and DynamoDB SSE"
-  enable_key_rotation = true
+  description = "${var.app_name} — PII field encryption (patient names, file numbers, audit detail) and DynamoDB SSE"
+  # Off on purpose: each of the first two rotations adds US$1/month for good. Rotation
+  # never re-encrypts existing data, and encryption is the same without it.
+  enable_key_rotation = false
 
   # Losing this key = every ciphertext, the table's SSE, and all PITR backups
   # become permanently unrecoverable. No terraform plan may ever destroy it.

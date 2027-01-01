@@ -27,6 +27,10 @@ resource "aws_dynamodb_table" "main" {
   hash_key     = "pk"
   range_key    = "sk"
 
+  # AWS refuses any DeleteTable while this is on, including from the console or CLI,
+  # which prevent_destroy above does not cover.
+  deletion_protection_enabled = true
+
   attribute {
     name = "pk"
     type = "S"
